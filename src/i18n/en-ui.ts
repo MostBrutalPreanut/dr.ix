@@ -560,6 +560,8 @@ export const UI: Record<string, string> = {
   'לא הצלחנו לטעון. נסו שוב מאוחר יותר.': 'Could not load. Please try again later.',
   'ממשמרת אחת': 'From one shift',
   'מ-{n} משמרות': 'From {n} shifts',
+  'אין משמרות עם טיפים בחודש הזה': 'No shifts with tips this month',
+  'חזרה לחודש הנוכחי': 'Back to this month',
   'מעוגל כלפי מטה לשקל שלם. נספרות רק משמרות שבהן סומנת כעובד/ת ושכבר הוזן בהן סכום.': 'Rounded down to whole shekels. Only shifts you are marked in that already have an amount are counted.',
   'בלי שעות, ולא מופיע בסידור שכל הצוות רואה. שולחים בנפרד למי שזה רלוונטי לו.': 'No hours, and not part of the schedule the whole team sees. Send it separately to whoever it concerns.',
   'לוחצים על שם כדי לסמן מי עושה הכנות (✓ = מסומן). לחיצה נוספת מסירה.': 'Tap a name to mark who does prep (✓ = marked). Tap again to remove.',
