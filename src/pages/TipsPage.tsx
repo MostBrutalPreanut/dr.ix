@@ -24,7 +24,7 @@ const monthLabel = (month: string) =>
 const shortDate = (d: string) => `${d.slice(8)}/${d.slice(5, 7)}`;
 
 /**
- * Employees ENTER tips (an amount, and who worked) and see their own share this month, rounded down to
+ * Employees ENTER tips (an amount, and who worked) and see their own share per month (this one or earlier), rounded down to
  * whole shekels. The amounts, the totals and the split are for managers: the server does not hand the
  * amounts to a non-manager (collection tipEntries is manager-read), only the person's own share (api_my_tips).
  */
@@ -325,10 +325,17 @@ function StaffTips() {
   );
 }
 
-/** The person's own tips this month, always rounded down to whole shekels, and how many shifts they come from. */
+/**
+ * The person's own tips for a month, always rounded down to whole shekels, and how many shifts they come from.
+ * Opens on the current month; the arrows go back to earlier months (and forward again, up to this one).
+ */
 function MyMonthTips({ today, refresh }: { today: string; refresh: number }) {
   const { user } = useAuth();
-  const month = today.slice(0, 7);
+  const thisMonth = today.slice(0, 7);
+  const [month, setMonth] = useState(thisMonth);
+  const isCurrent = month >= thisMonth;
+  // the current month up to today; an earlier month in full
+  const to = isCurrent ? today : addDays(`${shiftMonth(month, 1)}-01`, -1);
   const [rows, setRows] = useState<MyShiftTips[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [tick, setTick] = useState(0);
@@ -336,24 +343,36 @@ function MyMonthTips({ today, refresh }: { today: string; refresh: number }) {
   useEffect(() => {
     return poll(() => setTick((n) => n + 1));
   }, []);
+  // a new month starts out loading, not showing the previous month's sum
+  useEffect(() => {
+    setRows(null);
+    setFailed(false);
+  }, [month]);
   useEffect(() => {
     let live = true;
-    myTips(`${month}-01`, today, user!.id)
+    myTips(`${month}-01`, to, user!.id)
       .then((d) => { if (live) { setRows(d); setFailed(false); } })
       .catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
-  }, [month, today, refresh, tick, user]);
+  }, [month, to, refresh, tick, user]);
   return (
     <section className="card">
       <h2>{t('💰 הטיפים שלי')}</h2>
-      <p className="muted">{monthLabel(month)}</p>
+      <div className="row between">
+        <button type="button" className="small" onClick={() => setMonth(shiftMonth(month, -1))} aria-label={t('חודש קודם')}>{t('→')}</button>
+        <strong>{monthLabel(month)}</strong>
+        <button type="button" className="small" disabled={isCurrent} onClick={() => setMonth(shiftMonth(month, 1))} aria-label={t('חודש הבא')}>{t('←')}</button>
+      </div>
       {failed && <p className="muted">{t('לא הצלחנו לטעון. נסו שוב מאוחר יותר.')}</p>}
       {!failed && rows === null && <p className="muted">{t('טוען…')}</p>}
       {!failed && rows !== null && (
         <>
           <p className="big-number">{money(wholeShekelsDown(rows))}</p>
-          <p>{rows.length === 1 ? t('ממשמרת אחת') : t('מ-{n} משמרות', { n: rows.length })}</p>
+          <p>{rows.length === 0 ? t('אין משמרות עם טיפים בחודש הזה') : rows.length === 1 ? t('ממשמרת אחת') : t('מ-{n} משמרות', { n: rows.length })}</p>
           <p className="muted small-text">{t('מעוגל כלפי מטה לשקל שלם. נספרות רק משמרות שבהן סומנת כעובד/ת ושכבר הוזן בהן סכום.')}</p>
+          {!isCurrent && (
+            <button type="button" className="small" onClick={() => setMonth(thisMonth)}>{t('חזרה לחודש הנוכחי')}</button>
+          )}
         </>
       )}
     </section>
