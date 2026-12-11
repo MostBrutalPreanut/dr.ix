@@ -23,11 +23,20 @@ import ScheduleRequestPage from './pages/ScheduleRequestPage';
 import AdminSchedule from './pages/admin/AdminSchedule';
 import ScheduleHistory from './pages/admin/ScheduleHistory';
 import TipsPage from './pages/TipsPage';
+import FinanceGate from './pages/finance/FinanceGate';
+import FinanceHome from './pages/finance/FinanceHome';
+import FinanceTx from './pages/finance/FinanceTx';
+import FinanceGoals from './pages/finance/FinanceGoals';
+import FinanceRecipes, { RecipeEditor } from './pages/finance/FinanceRecipes';
+import FinanceProducts from './pages/finance/FinanceProducts';
+import FinanceReport from './pages/finance/FinanceReport';
+import FinanceImport from './pages/finance/FinanceImport';
+import FinanceAccess from './pages/finance/FinanceAccess';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LangProvider } from './lib/i18n';
 
 function Gate() {
-  const { user, isManager, canEditInventory } = useAuth();
+  const { user, isManager, canEditInventory, canSeeFinance } = useAuth();
   if (!user) return <Login />;
   if (user.mustChangePin) return <FirstLogin />;
   return (
@@ -44,9 +53,22 @@ function Gate() {
         <Route path="handbook/:id" element={<HandbookSectionPage />} />
         <Route path="games" element={<Games />} />
         <Route path="profile" element={<Profile />} />
+        {(canEditInventory || canSeeFinance) && <Route path="admin" element={<AdminHome />} />}
+        {canSeeFinance && (
+          <Route path="finance" element={<FinanceGate />}>
+            <Route index element={<FinanceHome />} />
+            <Route path="tx" element={<FinanceTx />} />
+            <Route path="goals" element={<FinanceGoals />} />
+            <Route path="recipes" element={<FinanceRecipes />} />
+            <Route path="recipes/:id" element={<RecipeEditor />} />
+            <Route path="products" element={<FinanceProducts />} />
+            <Route path="report" element={<FinanceReport />} />
+            <Route path="import" element={<FinanceImport />} />
+            <Route path="access" element={<FinanceAccess />} />
+          </Route>
+        )}
         {canEditInventory && (
           <>
-            <Route path="admin" element={<AdminHome />} />
             <Route path="admin/inventory" element={<AdminInventory />} />
             <Route path="inventory/reports" element={<InventoryReportsPage />} />
           </>

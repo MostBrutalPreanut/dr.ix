@@ -5,6 +5,8 @@ import { employeeApi as api } from './employeesApi';
 import type { ActionResult, LoginResult } from './employeesApi';
 import { setUnauthorizedHandler } from './session';
 import { clearWixCache } from './wix';
+import { clearFinanceSession } from './finance/session';
+import { clearFinanceCache } from './finance/useFin';
 import { seedAll } from '../seed';
 import type { PublicEmployee, Role } from './types';
 
@@ -15,6 +17,12 @@ interface AuthValue {
   isManager: boolean;
   /** managers and the people a manager allowed to edit the inventory list */
   canEditInventory: boolean;
+  /** may open the finance screens (view or edit) */
+  canSeeFinance: boolean;
+  /** may also change finance data, imports and finance permissions */
+  canEditFinance: boolean;
+  /** reload the people list and the signed-in person (e.g. after choosing a finance code) */
+  reload(): Promise<void>;
   login(employeeId: string, pin: string): Promise<LoginResult>;
   logout(): void;
   /** false = the server refused the PIN (must be 4 digits, not 0000). */
@@ -39,6 +47,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!u) {
       clearDataCache();
       clearWixCache();
+      clearFinanceSession();
+      clearFinanceCache();
     }
     const mayWrite = !isShared || u?.role === 'manager';
     setSeedAllowed(mayWrite);
@@ -116,6 +126,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ready,
       isManager: user?.role === 'manager',
       canEditInventory: user?.role === 'manager' || user?.inventoryEditor === true,
+      canSeeFinance: user?.financeAccess === 'view' || user?.financeAccess === 'edit',
+      canEditFinance: user?.financeAccess === 'edit',
+      reload: refresh,
       login,
       logout: () => {
         void api.logout();

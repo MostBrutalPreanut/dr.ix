@@ -3,13 +3,13 @@ import { useAuth } from '../lib/auth';
 import { LangSwitch, Logo } from '../components/Layout';
 import { t } from '../lib/i18n';
 
-export function PinPad({ onSubmit, disabled }: { onSubmit(pin: string): void; disabled?: boolean }) {
+export function PinPad({ onSubmit, disabled, length = 4 }: { onSubmit(pin: string): void; disabled?: boolean; length?: number }) {
   const [pin, setPin] = useState('');
   const press = (d: string) => {
     if (disabled) return;
-    const next = (pin + d).slice(0, 4);
+    const next = (pin + d).slice(0, length);
     setPin(next);
-    if (next.length === 4) {
+    if (next.length === length) {
       setPin('');
       onSubmit(next);
     }
@@ -17,7 +17,7 @@ export function PinPad({ onSubmit, disabled }: { onSubmit(pin: string): void; di
   return (
     <div className="pinpad">
       <div className="dots" aria-label={t('הוזנו {length} ספרות', { length: pin.length })}>
-        {[0, 1, 2, 3].map((i) => (
+        {Array.from({ length }, (_, i) => i).map((i) => (
           <span key={i} className={i < pin.length ? 'on' : ''} />
         ))}
       </div>

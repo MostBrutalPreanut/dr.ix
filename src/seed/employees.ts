@@ -24,6 +24,7 @@ export async function seedEmployees(): Promise<Employee[]> {
       pinHash: await hashPin(id, DEFAULT_PIN),
       mustChangePin: true,
       inventoryEditor: id === 'gaia',
+      financeAccess: id === 'elad' ? 'edit' : ['midori', 'ari', 'gaia'].includes(id) ? 'view' : 'none',
       createdAt,
     })),
   );
