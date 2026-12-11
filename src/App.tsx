@@ -21,6 +21,7 @@ import InventoryReportsPage from './pages/InventoryReportsPage';
 import SchedulePage from './pages/SchedulePage';
 import ScheduleRequestPage from './pages/ScheduleRequestPage';
 import AdminSchedule from './pages/admin/AdminSchedule';
+import ScheduleHistory from './pages/admin/ScheduleHistory';
 import TipsPage from './pages/TipsPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LangProvider } from './lib/i18n';
@@ -57,6 +58,7 @@ function Gate() {
             <Route path="admin/checklists" element={<AdminChecklists />} />
             <Route path="admin/tasks" element={<AdminTasks />} />
             <Route path="admin/schedule" element={<AdminSchedule />} />
+            <Route path="admin/schedule/history" element={<ScheduleHistory />} />
             <Route path="admin/wix" element={<AdminWix />} />
           </>
         )}

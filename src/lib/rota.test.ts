@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildWeek, orderedDays, prepAsDays, prepText, prepWeek, sortShifts, dayHeading, exportDays, effectiveShifts, hasUnpublishedChanges, myShifts, templateShifts, weekDates, weekText } from './rota';
+import { buildWeek, orderedDays, prepAsDays, prepText, prepWeek, scheduleHistory, sortShifts, dayHeading, exportDays, effectiveShifts, hasUnpublishedChanges, myShifts, templateShifts, weekDates, weekText } from './rota';
 import type { ShiftAssignment, ShiftDay } from './types';
 
 const WEEK = '2026-10-11'; // a Sunday
@@ -103,5 +103,18 @@ describe('prep', () => {
     expect(days[1].staff).toEqual(['c', 'b']);
     expect(prepAsDays(days).map((d) => d.date)).toEqual(['2026-10-11', '2026-10-12']);
     expect(prepText(days, (id) => id.toUpperCase())).toBe('*הכנות*\n\n*ראשון 11.10*\n• A\n\n*שני 12.10*\n• C\n• B');
+  });
+});
+
+describe('schedule history', () => {
+  it('lists every published shift up to a day, oldest first, earlier starts first', () => {
+    const shift = (id: string, staff: [string, string][]) => ({ id, label: id, defaultStart: '17:00', max: 8, staff: staff.map(([employeeId, start]) => ({ employeeId, start })) });
+    const weeks = [
+      { days: [{ date: '2026-11-23', shifts: [shift('eve', [['b', '20:00'], ['a', '18:00']])] }, { date: '2026-11-22', shifts: [] }] },
+      { days: [{ date: '2026-11-17', shifts: [shift('eve', [['c', '17:00']])] }, { date: '2026-11-28', shifts: [shift('noon', [])] }] },
+    ];
+    const rows = scheduleHistory(weeks, '2026-11-27');
+    expect(rows.map((r) => r.date)).toEqual(['2026-11-17', '2026-11-23']);
+    expect(rows[1].shift.staff.map((s) => s.employeeId)).toEqual(['a', 'b']);
   });
 });

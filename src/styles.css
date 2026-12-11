@@ -1328,3 +1328,58 @@ input[type='color'].color-pick {
   font-weight: 700;
   margin: 0.4rem 0;
 }
+
+/* ---------- schedule history (saved as a PDF through the browser's print) ---------- */
+.history-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-block-start: 0.8rem;
+  font-size: 0.95rem;
+}
+.history-table th,
+.history-table td {
+  text-align: start;
+  vertical-align: top;
+  padding: 0.35rem 0.4rem;
+  border-block-start: 1px solid var(--line, #444);
+}
+.history-table bdi {
+  white-space: nowrap;
+}
+.history-table tr.same-day td {
+  border-block-start-style: dotted;
+}
+.history-table th {
+  border-block-start: none;
+}
+
+@media print {
+  @page {
+    margin: 12mm;
+  }
+  .site-header,
+  .banner-local,
+  .banner-warn,
+  .no-print {
+    display: none !important;
+  }
+  html,
+  body,
+  .app,
+  .print-page,
+  .print-page * {
+    background: #fff !important;
+    color: #000 !important;
+    box-shadow: none !important;
+  }
+  .history-table th,
+  .history-table td {
+    border-color: #999 !important;
+  }
+  .history-table tr {
+    break-inside: avoid;
+  }
+  .history-table thead {
+    display: table-header-group;
+  }
+}
