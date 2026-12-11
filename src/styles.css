@@ -1503,6 +1503,9 @@ input[type='color'].color-pick {
     padding-inline: 0.2rem;
   }
 }
+.fin-day-note {
+  display: block;
+}
 .fin-table tr.clickable {
   cursor: pointer;
 }

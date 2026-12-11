@@ -23,6 +23,7 @@ export default function FinanceGoals() {
   const weights = main?.weekdayWeights ?? DEFAULT_WEIGHTS;
   const g = useMemo(() => goalsOf(goals.items, weights), [goals.items, weights]);
   const byDay = useMemo(() => salesByDay(sales.items), [sales.items]);
+  const notes = useMemo(() => new Map(sales.items.filter((s) => s.note).map((s) => [s.date, s.note!])), [sales.items]);
   const [openDay, setOpenDay] = useState<string | null>(null);
 
   const days = monthDays(month);
@@ -89,7 +90,10 @@ export default function FinanceGoals() {
                   const closed = (weights[weekdayOf(d)] ?? 0) === 0 && goal === 0;
                   return (
                     <tr key={d} className={d === today ? 'today' : undefined}>
-                      <td>{t(WEEKDAY_NAMES[weekdayOf(d)])} {shortDate(d)}</td>
+                      <td>
+                        {t(WEEKDAY_NAMES[weekdayOf(d)])} {shortDate(d)}
+                        {notes.has(d) && <span className="muted small-text fin-day-note">{notes.get(d)}</span>}
+                      </td>
                       <td>{got !== undefined ? money(got) : closed ? <span className="muted">{t('סגור')}</span> : '—'}</td>
                       <td className="muted">{goal ? money(goal) : ''}</td>
                       <td className={got !== undefined && goal ? (got >= goal ? 'pos' : 'neg') : ''}>{got !== undefined && goal ? pct((got / goal) * 100) : ''}</td>
@@ -182,7 +186,10 @@ function DayEditor({ date, sales, goalSet, onSale, onGoal, onClose }: {
     >
       <strong>{t(WEEKDAY_NAMES[weekdayOf(date)])} {shortDate(date)}</strong>
       {other.map((s) => (
-        <p key={s.id} className="muted small-text">{t('{source}: {total}', { source: sourceLabel(s.source), total: money(s.total) })}</p>
+        <p key={s.id} className="muted small-text">
+          {t('{source}: {total}', { source: sourceLabel(s.source), total: money(s.total) })}
+          {s.note && ` · ${s.note}`}
+        </p>
       ))}
       <label>
         {t('מכירות היום בקופה (Z, כולל מע"מ)')}
