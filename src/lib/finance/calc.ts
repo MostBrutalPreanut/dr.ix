@@ -524,9 +524,10 @@ export function parseRecipesCsv(text: string, products: Map<string, FinProduct>)
     const supplier = get(row, c.supplier);
     const unit = get(row, c.unit) || 'יחידה';
     const r = byName.get(recipe)!;
-    const pid = supplier ? productId(supplier, ingredient) : '';
     const prep = supplier ? undefined : byName.get(ingredient);
-    if (pid && products.has(pid)) r.items.push({ productId: pid, name: ingredient, qty, unit });
+    // a product with no supplier is found by its name alone
+    const pid = productId(supplier, ingredient);
+    if (!prep?.prep && products.has(pid)) r.items.push({ productId: pid, name: ingredient, qty, unit });
     else if (prep?.prep && prep !== r) r.items.push({ recipeId: prep.id, name: ingredient, qty, unit });
     else {
       const cost = get(row, c.cost);
