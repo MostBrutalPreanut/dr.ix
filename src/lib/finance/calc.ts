@@ -525,15 +525,23 @@ export function parseRecipesCsv(text: string, products: Map<string, FinProduct>)
     const unit = get(row, c.unit) || 'יחידה';
     const r = byName.get(recipe)!;
     const prep = supplier ? undefined : byName.get(ingredient);
-    // a product with no supplier is found by its name alone
-    const pid = productId(supplier, ingredient);
-    if (!prep?.prep && products.has(pid)) r.items.push({ productId: pid, name: ingredient, qty, unit });
-    else if (prep?.prep && prep !== r) r.items.push({ recipeId: prep.id, name: ingredient, qty, unit });
-    else {
-      const cost = get(row, c.cost);
-      r.items.push({ name: ingredient, qty, unit, ...(cost !== '' ? { cost: num(cost) } : {}) });
-      if (cost === '') unmatched.add(supplier ? `${ingredient} (${supplier})` : ingredient);
+    if (prep?.prep && prep !== r) {
+      r.items.push({ recipeId: prep.id, name: ingredient, qty, unit });
+      continue;
     }
+    // A product is linked by supplier + name (a product with no supplier by its name alone), also when the products
+    // list is not loaded yet: the price shows up once it is. A typed cost is used while there is no such product.
+    const pid = productId(supplier, ingredient);
+    const cost = get(row, c.cost);
+    const known = products.has(pid);
+    r.items.push({
+      ...(known || supplier ? { productId: pid } : {}),
+      name: ingredient,
+      qty,
+      unit,
+      ...(cost !== '' ? { cost: num(cost) } : {}),
+    });
+    if (!known && cost === '') unmatched.add(supplier ? `${ingredient} (${supplier})` : ingredient);
   }
   for (const r of byName.values()) if (r.prep) r.price = 0;
   return { recipes: [...byName.values()], unmatched: [...unmatched] };

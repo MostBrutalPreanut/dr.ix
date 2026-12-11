@@ -215,7 +215,14 @@ function RecipesImport() {
     setMsg('');
     setParsed(null);
     if (!file) return;
-    const r = parseRecipesCsv(await readFile(file), new Map(products.items.map((p) => [p.id, p])));
+    // the products as they are now (they may have been imported a moment ago on this screen)
+    let list = products.items;
+    try {
+      list = await financeApi.list<FinProduct>('fin_products');
+    } catch {
+      // keep what the screen has
+    }
+    const r = parseRecipesCsv(await readFile(file), new Map(list.map((p) => [p.id, p])));
     if (r.recipes.length === 0) setMsg(t('לא נמצאו מנות בקובץ. צריך שורת כותרת עם recipe ו-ingredient לפחות.'));
     else setParsed(r);
   }

@@ -240,6 +240,15 @@ describe('recipes file', () => {
     const map = new Map(recipes.map((r) => [r.id, r]));
     expect(recipeCost(pizza, products, map).cost).toBe(1); // 8/10 + 5 * 0.04
   });
+  it('a product imported after the dishes still gives its price', () => {
+    const csv = 'recipe,ingredient,supplier,qty,unit\nמרגריטה,קמח,טמפו,1,ק"ג\n';
+    const { recipes, unmatched } = parseRecipesCsv(csv, new Map());
+    expect(unmatched).toEqual(['קמח (טמפו)']);
+    expect(recipeCost(recipes[0], new Map()).missing).toBe(true);
+    const later = new Map<string, FinProduct>([['drive|טמפו|קמח', { id: 'drive|טמפו|קמח', name: 'קמח', supplier: 'טמפו', unit: 'ק"ג', price: 4, source: 'drive' }]]);
+    const c = recipeCost(recipes[0], later);
+    expect([c.cost, c.missing]).toEqual([4, false]);
+  });
   it('a product with no supplier is found by its name', () => {
     const products = new Map<string, FinProduct>([['drive||מאצה', { id: 'drive||מאצה', name: 'מאצה', unit: 'ק"ג', price: 1000, source: 'manual' }]]);
     const { recipes, unmatched } = parseRecipesCsv('recipe,ingredient,qty,unit\nלאטה,מאצה,2,גרם\n', products);
