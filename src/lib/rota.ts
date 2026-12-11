@@ -1,4 +1,4 @@
-import type { PublishedDay, PublishedShift, ShiftAssignment, ShiftDay, ShiftDef } from './types';
+import type { PublishedDay, PublishedShift, PublishedWeek, ShiftAssignment, ShiftDay, ShiftDef } from './types';
 import { WEEKDAY_NAMES, addDays, weekdayOf } from './dates';
 import { tn } from './i18n';
 
@@ -158,4 +158,21 @@ export function prepText(days: PrepDay[], nameOf: (id: string) => string): strin
     lines.push('');
   }
   return lines.join('\n').trim();
+}
+
+/** One shift of a published day, as a line of the schedule history (the PDF export). */
+export interface HistoryRow {
+  date: string;
+  shift: PublishedShift;
+}
+
+/**
+ * Every shift of every published week up to `upTo` (inclusive), oldest first: the history of the schedule
+ * since the app went into use. Closed days are left out; workers are ordered by start time.
+ */
+export function scheduleHistory(weeks: Pick<PublishedWeek, 'days'>[], upTo: string): HistoryRow[] {
+  return orderedDays(weeks.flatMap((w) => w.days))
+    .filter((d) => d.date <= upTo)
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .flatMap((d) => d.shifts.map((shift) => ({ date: d.date, shift })));
 }

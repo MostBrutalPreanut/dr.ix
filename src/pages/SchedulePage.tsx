@@ -80,6 +80,12 @@ export default function SchedulePage() {
           {t('🖼️ ייצוא כתמונה')}
         </button>
       )}
+      {isManager && (
+        <Link to="/admin/schedule/history" className="card summary-line">
+          <span>📄 <strong>{t('כל המשמרות')}</strong>{' '}{t('- מאז שהתחלנו, לשמירה כ-PDF')}</span>
+          <span className="muted">{t('←')}</span>
+        </Link>
+      )}
 
       <Link to="/schedule/request" className="card summary-line">
         <span>🙋 <strong>{t('בקשת סידור')}</strong>{' '}{t('- לסמן באילו משמרות אפשר לעבוד')}</span>
