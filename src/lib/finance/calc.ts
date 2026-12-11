@@ -1,6 +1,6 @@
 import { addDays, weekStart, weekdayOf } from '../dates';
 import { num, parseCsv } from './csv';
-import type { FinGoal, FinProduct, FinRecipe, FinSale, FinTx, RecipeItem } from './types';
+import type { ContentUnit, FinGoal, FinProduct, FinRecipe, FinSale, FinTx, RecipeItem } from './types';
 
 export const VAT_RATE = 0.18;
 
@@ -221,12 +221,87 @@ export function goalsOf(goals: FinGoal[], weights: number[]): Goals {
 
 // ---------------------------------------------------------------- recipes
 
-/** The units a recipe line can use for a product sold in `unit`, with how many product-units one of them is. */
-export function unitsFor(productUnit: string): Array<{ unit: string; factor: number }> {
-  const u = productUnit.trim();
-  if (/^(ק"ג|קג|ק״ג|kg)$/i.test(u)) return [{ unit: 'גרם', factor: 0.001 }, { unit: u, factor: 1 }];
-  if (/^(ליטר|ל'|l|liter)$/i.test(u)) return [{ unit: 'מ"ל', factor: 0.001 }, { unit: u, factor: 1 }];
-  return [{ unit: u, factor: 1 }];
+const KG = /^(ק"ג|קג|ק״ג|kg)$/i;
+const LITER = /^(ליטר|ל'|l|liter)$/i;
+export const CONTENT_UNITS: ContentUnit[] = ['גרם', 'מ"ל', 'יחידות'];
+/** The name of one piece out of a pack (a bottle out of a carton). */
+export const PIECE = 'יחידה בודדת';
+
+/** What one unit of the product holds: explicit, or 1000 for a product sold by the kilo or the liter. */
+export function contentOf(p: Pick<FinProduct, 'unit' | 'content' | 'contentUnit'>): { qty: number; unit: ContentUnit } | null {
+  const u = p.unit.trim();
+  if (KG.test(u)) return { qty: 1000, unit: 'גרם' };
+  if (LITER.test(u)) return { qty: 1000, unit: 'מ"ל' };
+  if (p.content && p.content > 0 && p.contentUnit) return { qty: p.content, unit: p.contentUnit };
+  return null;
+}
+
+/**
+ * The units a recipe line can use for a product, with how many of the product's units one of them is.
+ * Grams / ml / single pieces come from what the unit holds, servings from `portions`.
+ */
+export function unitsFor(p: Pick<FinProduct, 'unit' | 'content' | 'contentUnit' | 'portions' | 'portionName'>): Array<{ unit: string; factor: number }> {
+  const out: Array<{ unit: string; factor: number }> = [];
+  const c = contentOf(p);
+  if (c?.unit === 'גרם') out.push({ unit: 'גרם', factor: 1 / c.qty }, { unit: 'ק"ג', factor: 1000 / c.qty });
+  if (c?.unit === 'מ"ל') out.push({ unit: 'מ"ל', factor: 1 / c.qty }, { unit: 'ליטר', factor: 1000 / c.qty });
+  if (c?.unit === 'יחידות') out.push({ unit: PIECE, factor: 1 / c.qty });
+  if (p.portions && p.portions > 0) out.push({ unit: p.portionName?.trim() || 'מנה', factor: 1 / p.portions });
+  const own = p.unit.trim();
+  if (!out.some((u) => u.unit === own)) out.push({ unit: own, factor: 1 });
+  return out;
+}
+
+/** The waste % as a cost multiplier: 20% thrown away means the rest costs 1.25 times as much. */
+export function wasteFactor(wastePct?: number): number {
+  const w = Math.min(Math.max(wastePct ?? 0, 0), 90);
+  return 1 / (1 - w / 100);
+}
+
+/** Waste % from what is thrown away a day and how many days one unit lasts (beer: 500 ml a day, a keg lasts 5 days). */
+export function wasteFromDaily(perDay: number, days: number, content: number): number {
+  if (!(perDay > 0 && days > 0 && content > 0)) return 0;
+  return Math.min(90, Math.round(((perDay * days) / content) * 1000) / 10);
+}
+
+const NUM = String.raw`(\d+(?:[.,]\d+)?)`;
+const toNum = (x: string) => Number(x.replace(',', '.'));
+
+/**
+ * Guesses what one unit holds from the unit and the product name, e.g. "חבית 20 ל'" = 20000 מ"ל,
+ * "קרטון 24" = 24 יחידות, "400גרם" = 400 גרם. A pack of pieces wins over a size in the name
+ * (a carton of 330 ml bottles is used by the bottle).
+ */
+export function guessContent(name: string, unit: string): { content: number; contentUnit: ContentUnit } | null {
+  const u = unit.trim();
+  if (KG.test(u) || LITER.test(u)) return null;
+  const pack = u.match(new RegExp(String.raw`(?:קרטון|ארגז|מארז|חבילה|אריזה|ארוז|קופסה)\D*?` + NUM));
+  const sixes = u.match(new RegExp(NUM + String.raw`\s*(שישיות|רביעיות)`));
+  if (sixes) {
+    const inner = u.match(new RegExp(String.raw`(?:מארז|ארגז)\s*` + NUM + String.raw`\s*(?:שישיות|רביעיות)`));
+    const per = sixes[2] === 'שישיות' ? 6 : 4;
+    return { content: toNum(inner?.[1] ?? sixes[1]) * per, contentUnit: 'יחידות' };
+  }
+  if (/שישי(י)?ה/.test(u)) return { content: 6, contentUnit: 'יחידות' };
+  if (/תריסר/.test(u)) return { content: 12, contentUnit: 'יחידות' };
+  for (const text of [u, name]) {
+    // "28 יח" in the name: the pack is used by the piece, even when the piece's weight is written too
+    const pieces = text === name ? text.match(new RegExp(NUM + String.raw`\s*יח(?:'|׳|ידות)?(?![א-ת])`)) : null;
+    if (pieces && toNum(pieces[1]) > 1) return { content: toNum(pieces[1]), contentUnit: 'יחידות' };
+    let m = text.match(new RegExp(NUM + String.raw`\s*(?:ק"ג|קג|ק״ג|קילו|kg)`, 'i'));
+    if (m) return { content: Math.round(toNum(m[1]) * 1000), contentUnit: 'גרם' };
+    m = text.match(new RegExp(NUM + String.raw`\s*(?:גרם|גר'|גר(?![א-תa-z])|ג(?![א-ת'׳a-z])|gr?(?![א-תa-z]))`, 'i'));
+    if (m) return { content: toNum(m[1]), contentUnit: 'גרם' };
+    m = text.match(new RegExp(NUM + String.raw`\s*(?:מ"ל|מל(?![א-תa-z])|מ״ל|ml)`, 'i'));
+    if (m) return { content: toNum(m[1]), contentUnit: 'מ"ל' };
+    m = text.match(new RegExp(NUM + String.raw`\s*(?:ס"ל|ס״ל|סל(?![א-ת])|cl)`, 'i'));
+    if (m) return { content: toNum(m[1]) * 10, contentUnit: 'מ"ל' };
+    m = text.match(new RegExp(NUM + String.raw`\s*(?:ליטר|ל'|ל׳|ל(?![א-תa-z])|lt?(?![א-תa-z]))`, 'i'));
+    if (m) return { content: Math.round(toNum(m[1]) * 1000), contentUnit: 'מ"ל' };
+    if (pack && text === u) return { content: toNum(pack[1]), contentUnit: 'יחידות' };
+    if (/(^|\s)ליטר(\s|$)/.test(text)) return { content: 1000, contentUnit: 'מ"ל' };
+  }
+  return null;
 }
 
 export interface CostLine {
@@ -250,27 +325,60 @@ export interface RecipeCost {
   missing: boolean;
 }
 
-export function lineCost(item: RecipeItem, products: Map<string, FinProduct>): CostLine {
-  const p = item.productId ? products.get(item.productId) : undefined;
-  if (p) {
-    const factor = unitsFor(p.unit).find((u) => u.unit === item.unit)?.factor ?? 1;
-    return { name: p.name, qty: item.qty, unit: item.unit, cost: r2(item.qty * factor * p.price), missing: false };
-  }
-  const missing = item.cost === undefined;
-  return { name: item.name, qty: item.qty, unit: item.unit, cost: r2(item.qty * (item.cost ?? 0)), missing };
+export type RecipeMap = Map<string, FinRecipe>;
+const MAX_DEPTH = 5;
+
+/** The units a line can use for a prep, with how many of its yield units one of them is. */
+export function prepUnits(r: Pick<FinRecipe, 'yieldUnit'>): Array<{ unit: string; factor: number }> {
+  const u = r.yieldUnit?.trim() || 'יחידה';
+  if (u === 'גרם') return [{ unit: 'גרם', factor: 1 }, { unit: 'ק"ג', factor: 1000 }];
+  if (u === 'מ"ל') return [{ unit: 'מ"ל', factor: 1 }, { unit: 'ליטר', factor: 1000 }];
+  return [{ unit: u, factor: 1 }];
 }
 
-export function recipeCost(recipe: Pick<FinRecipe, 'items' | 'price'>, products: Map<string, FinProduct>, rate = VAT_RATE): RecipeCost {
-  const lines = recipe.items.map((i) => lineCost(i, products));
-  const cost = r2(lines.reduce((a, l) => a + l.cost, 0));
+/** Cost before VAT of one yield unit of a prep (one dough ball, 1 ml of syrup). */
+export function prepUnitCost(r: FinRecipe, products: Map<string, FinProduct>, recipes: RecipeMap, depth = 0): { cost: number; missing: boolean } {
+  if (!(r.yieldQty && r.yieldQty > 0) || depth > MAX_DEPTH) return { cost: 0, missing: true };
+  const c = recipeCost(r, products, recipes, VAT_RATE, depth + 1);
+  return { cost: c.exact / r.yieldQty, missing: c.missing };
+}
+
+export function lineCost(item: RecipeItem, products: Map<string, FinProduct>, recipes: RecipeMap = new Map(), depth = 0): CostLine {
+  const p = item.productId ? products.get(item.productId) : undefined;
+  if (p) {
+    const factor = unitsFor(p).find((u) => u.unit === item.unit)?.factor ?? 1;
+    return { name: p.name, qty: item.qty, unit: item.unit, cost: item.qty * factor * p.price * wasteFactor(p.wastePct), missing: false };
+  }
+  const prep = item.recipeId ? recipes.get(item.recipeId) : undefined;
+  if (prep) {
+    const factor = prepUnits(prep).find((u) => u.unit === item.unit)?.factor ?? 1;
+    const each = prepUnitCost(prep, products, recipes, depth);
+    return { name: prep.name, qty: item.qty, unit: item.unit, cost: item.qty * factor * each.cost, missing: each.missing };
+  }
+  const missing = item.cost === undefined;
+  return { name: item.name, qty: item.qty, unit: item.unit, cost: item.qty * (item.cost ?? 0), missing };
+}
+
+export function recipeCost(
+  recipe: Pick<FinRecipe, 'items' | 'price'>,
+  products: Map<string, FinProduct>,
+  recipes: RecipeMap = new Map(),
+  rate = VAT_RATE,
+  depth = 0,
+): RecipeCost & { exact: number } {
+  const exactLines = recipe.items.map((i) => lineCost(i, products, recipes, depth));
+  const exact = exactLines.reduce((a, l) => a + l.cost, 0);
+  const lines = exactLines.map((l) => ({ ...l, cost: r2(l.cost) }));
+  const cost = r2(exact);
   const netPrice = r2(recipe.price / (1 + rate));
   return {
     lines,
     cost,
+    exact,
     netPrice,
     costPct: netPrice > 0 ? Math.round((cost / netPrice) * 1000) / 10 : null,
     margin: r2(netPrice - cost),
-    missing: lines.some((l) => l.missing),
+    missing: exactLines.some((l) => l.missing),
   };
 }
 
@@ -324,6 +432,11 @@ export function parseProductsCsv(text: string, source = 'drive'): FinProduct[] {
     everyDays: col('everydays', 'כל כמה ימים'),
     category: col('category', 'קטגוריה'),
     note: col('note', 'הערה'),
+    content: col('content', 'תכולה'),
+    contentUnit: col('contentunit', 'יחידת תכולה'),
+    portions: col('portions', 'מנות'),
+    portionName: col('portionname', 'שם מנה'),
+    wastePct: col('wastepct', 'פחת'),
   };
   if (c.name < 0 || c.price < 0) return [];
   const get = (r: string[], i: number) => (i >= 0 ? (r[i] ?? '').trim() : '');
@@ -339,7 +452,88 @@ export function parseProductsCsv(text: string, source = 'drive'): FinProduct[] {
     for (const [k, v] of Object.entries(opt)) if (v) (p as unknown as Record<string, string>)[k] = v;
     if (num(get(r, c.orders)) > 0) p.orders = num(get(r, c.orders));
     if (num(get(r, c.everyDays)) > 0) p.everyDays = num(get(r, c.everyDays));
+    const cu = get(r, c.contentUnit) as ContentUnit;
+    if (num(get(r, c.content)) > 0 && CONTENT_UNITS.includes(cu)) Object.assign(p, { content: num(get(r, c.content)), contentUnit: cu });
+    else Object.assign(p, guessContent(name, p.unit) ?? {});
+    if (num(get(r, c.portions)) > 0) p.portions = num(get(r, c.portions));
+    if (get(r, c.portionName)) p.portionName = get(r, c.portionName);
+    if (num(get(r, c.wastePct)) > 0) p.wastePct = num(get(r, c.wastePct));
     out.set(p.id, p);
   }
   return [...out.values()];
+}
+
+export interface ParsedRecipes {
+  recipes: FinRecipe[];
+  /** ingredients with no product, prep or typed cost (shown before importing) */
+  unmatched: string[];
+}
+
+/**
+ * Dishes and preps from a CSV, one row per ingredient: recipe, type (מנה / הכנה), category, price (with VAT),
+ * yield, yieldUnit, ingredient, supplier, qty, unit, cost (before VAT, per unit, when there is no product), note.
+ * An ingredient with a supplier is a product (supplier + name, as in the products list); without one it is a prep
+ * of the same file, or a free item with its typed cost.
+ */
+export function parseRecipesCsv(text: string, products: Map<string, FinProduct>): ParsedRecipes {
+  const table = parseCsv(text).filter((r) => r.some((c) => c.trim()));
+  if (table.length < 2) return { recipes: [], unmatched: [] };
+  const head = table[0].map((h) => h.trim().toLowerCase());
+  const col = (...names: string[]) => head.findIndex((h) => names.includes(h));
+  const c = {
+    recipe: col('recipe', 'מנה', 'מתכון'),
+    type: col('type', 'סוג'),
+    category: col('category', 'קטגוריה'),
+    price: col('price', 'מחיר'),
+    yieldQty: col('yield', 'תפוקה'),
+    yieldUnit: col('yieldunit', 'יחידת תפוקה'),
+    ingredient: col('ingredient', 'מרכיב'),
+    supplier: col('supplier', 'ספק'),
+    qty: col('qty', 'כמות'),
+    unit: col('unit', 'יחידה'),
+    cost: col('cost', 'עלות'),
+    note: col('note', 'הערה'),
+  };
+  if (c.recipe < 0 || c.ingredient < 0) return { recipes: [], unmatched: [] };
+  const get = (r: string[], i: number) => (i >= 0 ? (r[i] ?? '').trim() : '');
+  const idOf = (name: string) => `r|import|${name}`.replace(/\s+/g, ' ').slice(0, 180);
+  const byName = new Map<string, FinRecipe>();
+  const rows: Array<{ recipe: string; row: string[] }> = [];
+  for (const row of table.slice(1)) {
+    const name = get(row, c.recipe);
+    if (!name) continue;
+    let r = byName.get(name);
+    if (!r) {
+      r = { id: idOf(name), name, price: 0, items: [], source: 'import' };
+      byName.set(name, r);
+    }
+    const type = get(row, c.type);
+    if (type === 'הכנה' || type.toLowerCase() === 'prep') r.prep = true;
+    if (get(row, c.category)) r.category = get(row, c.category);
+    if (num(get(row, c.price)) > 0) r.price = num(get(row, c.price));
+    if (num(get(row, c.yieldQty)) > 0) r.yieldQty = num(get(row, c.yieldQty));
+    if (get(row, c.yieldUnit)) r.yieldUnit = get(row, c.yieldUnit);
+    if (get(row, c.note)) r.note = get(row, c.note);
+    rows.push({ recipe: name, row });
+  }
+  const unmatched = new Set<string>();
+  for (const { recipe, row } of rows) {
+    const ingredient = get(row, c.ingredient);
+    const qty = num(get(row, c.qty));
+    if (!ingredient || !(qty > 0)) continue;
+    const supplier = get(row, c.supplier);
+    const unit = get(row, c.unit) || 'יחידה';
+    const r = byName.get(recipe)!;
+    const pid = supplier ? productId(supplier, ingredient) : '';
+    const prep = supplier ? undefined : byName.get(ingredient);
+    if (pid && products.has(pid)) r.items.push({ productId: pid, name: ingredient, qty, unit });
+    else if (prep?.prep && prep !== r) r.items.push({ recipeId: prep.id, name: ingredient, qty, unit });
+    else {
+      const cost = get(row, c.cost);
+      r.items.push({ name: ingredient, qty, unit, ...(cost !== '' ? { cost: num(cost) } : {}) });
+      if (cost === '') unmatched.add(supplier ? `${ingredient} (${supplier})` : ingredient);
+    }
+  }
+  for (const r of byName.values()) if (r.prep) r.price = 0;
+  return { recipes: [...byName.values()], unmatched: [...unmatched] };
 }

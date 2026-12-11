@@ -2,11 +2,12 @@ import { useMemo, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
 import { financeApi } from '../../lib/finance/api';
-import { parseProductsCsv, parseSalesCsv } from '../../lib/finance/calc';
+import { parseProductsCsv, parseRecipesCsv, parseSalesCsv } from '../../lib/finance/calc';
+import type { ParsedRecipes } from '../../lib/finance/calc';
 import { decodeText } from '../../lib/finance/csv';
 import { parseLedger } from '../../lib/finance/ledger';
 import type { ParsedLedger } from '../../lib/finance/ledger';
-import type { FinProduct, FinSale, FinTx } from '../../lib/finance/types';
+import type { FinProduct, FinRecipe, FinSale, FinTx } from '../../lib/finance/types';
 import { clearFinanceCache, useFin } from '../../lib/finance/useFin';
 import { t } from '../../lib/i18n';
 import { BackToFinance, accountLabel, money, shortDate } from './common';
@@ -32,6 +33,7 @@ export default function FinanceImport() {
       <LedgerImport />
       <SalesImport />
       <ProductsImport />
+      <RecipesImport />
     </>
   );
 }
@@ -160,6 +162,7 @@ function SalesImport() {
 }
 
 function ProductsImport() {
+  const existing = useFin<FinProduct>('fin_products');
   const [rows, setRows] = useState<FinProduct[] | null>(null);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
@@ -175,7 +178,9 @@ function ProductsImport() {
     if (!rows) return;
     setBusy(true);
     try {
-      const r = await financeApi.replace('fin_products', ALL, 'drive', rows);
+      // a product changed in the app keeps the change
+      const edited = new Set(existing.items.filter((p) => p.source !== 'drive').map((p) => p.id));
+      const r = await financeApi.replace('fin_products', ALL, 'drive', rows.filter((p) => !edited.has(p.id)));
       clearFinanceCache();
       setMsg(t('נטענו {n} מוצרים ✓', { n: r.written }));
       setRows(null);
@@ -192,6 +197,56 @@ function ProductsImport() {
       {rows && (
         <>
           <p>{t('{n} מוצרים', { n: rows.length })} · {t('{n} ספקים', { n: new Set(rows.map((r) => r.supplier ?? '')).size })}</p>
+          <button type="button" className="primary" disabled={busy} onClick={() => void run()}>{busy ? t('טוען…') : t('ייבא')}</button>
+        </>
+      )}
+      {msg && <p className="small-text" role="status">{msg}</p>}
+    </section>
+  );
+}
+
+function RecipesImport() {
+  const products = useFin<FinProduct>('fin_products');
+  const existing = useFin<FinRecipe>('fin_recipes');
+  const [parsed, setParsed] = useState<ParsedRecipes | null>(null);
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function pick(file: File | undefined) {
+    setMsg('');
+    setParsed(null);
+    if (!file) return;
+    const r = parseRecipesCsv(await readFile(file), new Map(products.items.map((p) => [p.id, p])));
+    if (r.recipes.length === 0) setMsg(t('לא נמצאו מנות בקובץ. צריך שורת כותרת עם recipe ו-ingredient לפחות.'));
+    else setParsed(r);
+  }
+  async function run() {
+    if (!parsed) return;
+    setBusy(true);
+    try {
+      // a dish changed in the app keeps the change
+      const edited = new Set(existing.items.filter((r) => r.source !== 'import').map((r) => r.id));
+      const docs = parsed.recipes.filter((r) => !edited.has(r.id)) as Array<FinRecipe & { source: string }>;
+      const r = await financeApi.replace('fin_recipes', ALL, 'import', docs);
+      clearFinanceCache();
+      setMsg(t('נטענו {n} מנות והכנות ✓', { n: r.written }) + (docs.length < parsed.recipes.length ? ` ${t('({n} ששונו באפליקציה נשארו כמו שהן)', { n: parsed.recipes.length - docs.length })}` : ''));
+      setParsed(null);
+    } catch {
+      setMsg(t('הייבוא נכשל - בדקו חיבור ונסו שוב'));
+    }
+    setBusy(false);
+  }
+  const dishes = parsed?.recipes.filter((r) => !r.prep).length ?? 0;
+  return (
+    <section className="card form">
+      <h2>{t('🧮 מנות ומתכונים')}</h2>
+      <p className="small-text">{t('קובץ CSV עם שורה לכל מרכיב. כדאי לייבא קודם את המוצרים, כדי שהמרכיבים יתחברו למחירים.')}</p>
+      <input type="file" accept=".csv,text/csv" onChange={(e) => void pick(e.target.files?.[0])} aria-label={t('בחירת קובץ')} />
+      {parsed && (
+        <>
+          <p>{t('{d} מנות ומשקאות · {p} הכנות', { d: dishes, p: parsed.recipes.length - dishes })}</p>
+          {parsed.unmatched.length > 0 && (
+            <p className="small-text">{t('⚠️ בלי מחיר (אפשר להשלים אחר כך): {list}', { list: parsed.unmatched.join(', ') })}</p>
+          )}
           <button type="button" className="primary" disabled={busy} onClick={() => void run()}>{busy ? t('טוען…') : t('ייבא')}</button>
         </>
       )}

@@ -50,6 +50,8 @@ export interface FinSettings extends Doc {
   targetCostPct?: number;
 }
 
+export type ContentUnit = 'גרם' | 'מ"ל' | 'יחידות';
+
 /** A product bought from a supplier, with its price before VAT per unit. */
 export interface FinProduct extends Doc {
   name: string;
@@ -64,6 +66,15 @@ export interface FinProduct extends Doc {
   /** average days between orders */
   everyDays?: number;
   category?: string;
+  /** how much one `unit` holds, e.g. a 1 liter bottle = 1000 מ"ל, a 5 kg can = 5000 גרם, a carton = 24 יחידות */
+  content?: number;
+  contentUnit?: ContentUnit;
+  /** servings that come out of one `unit` (a wine bottle = 5 glasses) */
+  portions?: number;
+  /** what one serving is called: כוס, מנה, שוט ... */
+  portionName?: string;
+  /** % of the product that is thrown away (beer lines, trimming); raises the cost of every quantity */
+  wastePct?: number;
   /** 'drive' = from the one-time reading of the invoices, 'manual' = added in the app */
   source: string;
   note?: string;
@@ -71,6 +82,8 @@ export interface FinProduct extends Doc {
 
 export interface RecipeItem {
   productId?: string;
+  /** a prep (dough ball, pizza sauce, simple syrup) instead of a product */
+  recipeId?: string;
   /** name shown when there is no product (or the product was deleted) */
   name: string;
   qty: number;
@@ -84,7 +97,15 @@ export interface RecipeItem {
 export interface FinRecipe extends Doc {
   name: string;
   category?: string;
+  /** menu price including VAT (0 for a prep) */
   price: number;
   items: RecipeItem[];
   note?: string;
+  /** a prep: made in a batch and used in other dishes (dough, sauce, syrup) */
+  prep?: boolean;
+  /** how much one batch makes, in `yieldUnit` (17 balls, 1600 מ"ל) */
+  yieldQty?: number;
+  yieldUnit?: string;
+  /** 'import' = from a recipes file, 'manual' = made or changed in the app */
+  source?: string;
 }

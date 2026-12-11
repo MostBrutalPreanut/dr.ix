@@ -1679,3 +1679,19 @@ a.plain-link {
     break-inside: avoid;
   }
 }
+/* an ingredient line: quantity, unit and remove stay on one line */
+.fin-item .row {
+  flex-wrap: nowrap;
+}
+.fin-item .row select,
+.fin-item .row input {
+  width: auto;
+  min-width: 0;
+  flex: 1 1 0;
+}
+.fin-item .row input[type='number'] {
+  flex: 0 1 6rem;
+}
+.fin-item .row button {
+  flex: none;
+}

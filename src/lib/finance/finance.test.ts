@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseLedger } from './ledger';
-import { goalsOf, parseProductsCsv, periodSummary, parseSalesCsv, recipeCost, salesByDay, splitVat, suggestedPrice, summarize, weightsFromHistory } from './calc';
+import { goalsOf, guessContent, parseProductsCsv, parseRecipesCsv, unitsFor, wasteFromDaily, periodSummary, parseSalesCsv, recipeCost, salesByDay, splitVat, suggestedPrice, summarize, weightsFromHistory } from './calc';
 import { parseCsv } from './csv';
 import type { FinProduct } from './types';
 
@@ -159,8 +159,86 @@ describe('recipes', () => {
   it('an ingredient without a price is marked', () => {
     expect(recipeCost({ price: 10, items: [{ name: 'x', qty: 1, unit: 'יחידה' }] }, products).missing).toBe(true);
   });
+  it('ml of a bottle sold by the unit, a serving, a piece of a carton, and waste', () => {
+    const more = new Map<string, FinProduct>([
+      ['gin', { id: 'gin', name: 'ג\'ין 1 ליטר', unit: 'יחידה', price: 80, content: 1000, contentUnit: 'מ"ל', source: 'drive' }],
+      ['wine', { id: 'wine', name: 'יין', unit: 'בקבוק', price: 40, portions: 5, portionName: 'כוס', source: 'manual' }],
+      ['soda', { id: 'soda', name: 'סודה', unit: 'קרטון 24', price: 48, content: 24, contentUnit: 'יחידות', source: 'drive' }],
+      ['keg', { id: 'keg', name: 'בירה', unit: 'חבית', price: 300, content: 20000, contentUnit: 'מ"ל', wastePct: 12.5, source: 'drive' }],
+      ['tomato', { id: 'tomato', name: 'עגבניות מרוסקות', unit: 'יח\' 5 ק"ג', price: 40, content: 5000, contentUnit: 'גרם', source: 'drive' }],
+    ]);
+    const cost = (productId: string, qty: number, unit: string) => recipeCost({ price: 0, items: [{ productId, name: '', qty, unit }] }, more).cost;
+    expect(cost('gin', 60, 'מ"ל')).toBe(4.8);
+    expect(cost('gin', 1, 'יחידה')).toBe(80);
+    expect(cost('wine', 1, 'כוס')).toBe(8);
+    expect(cost('soda', 1, 'יחידה בודדת')).toBe(2);
+    expect(cost('tomato', 50, 'גרם')).toBe(0.4);
+    // 300 / 20 liters = 15 a liter; with 12.5% thrown away, half a liter costs 7.5 / 0.875
+    expect(cost('keg', 500, 'מ"ל')).toBe(8.57);
+    expect(unitsFor(more.get('wine')!).map((u) => u.unit)).toEqual(['כוס', 'בקבוק']);
+    expect(wasteFromDaily(500, 5, 20000)).toBe(12.5);
+  });
+  it('a prep used in a dish: cost per yield unit, and a missing yield is marked', () => {
+    const products = new Map<string, FinProduct>([
+      ['flour', { id: 'flour', name: 'קמח', unit: 'ק"ג', price: 4, source: 'drive' }],
+      ['sugar', { id: 'sugar', name: 'סוכר', unit: 'ק"ג', price: 5, source: 'drive' }],
+      ['gin', { id: 'gin', name: 'ג\'ין', unit: 'יחידה', price: 80, content: 1000, contentUnit: 'מ"ל', source: 'drive' }],
+    ]);
+    const dough = { id: 'dough', name: 'כדור בצק', price: 0, prep: true, yieldQty: 10, yieldUnit: 'כדור', items: [{ productId: 'flour', name: '', qty: 2, unit: 'ק"ג' }] };
+    const syrup = { id: 'syrup', name: 'מי סוכר', price: 0, prep: true, yieldQty: 1600, yieldUnit: 'מ"ל', items: [{ productId: 'sugar', name: '', qty: 1, unit: 'ק"ג' }] };
+    const broken = { id: 'broken', name: 'בלי תפוקה', price: 0, prep: true, items: [{ productId: 'sugar', name: '', qty: 1, unit: 'ק"ג' }] };
+    const recipes = new Map([['dough', dough], ['syrup', syrup], ['broken', broken]]);
+    const pizza = recipeCost({ price: 59, items: [{ recipeId: 'dough', name: '', qty: 1, unit: 'כדור' }] }, products, recipes);
+    expect(pizza.cost).toBe(0.8);
+    const drink = recipeCost(
+      { price: 44, items: [{ productId: 'gin', name: '', qty: 60, unit: 'מ"ל' }, { recipeId: 'syrup', name: '', qty: 30, unit: 'מ"ל' }] },
+      products,
+      recipes,
+    );
+    expect(drink.cost).toBe(4.89); // 4.8 + 30 * 5/1600
+    expect(recipeCost({ price: 10, items: [{ recipeId: 'broken', name: '', qty: 1, unit: 'יחידה' }] }, products, recipes).missing).toBe(true);
+    // a prep that uses itself does not loop forever
+    const loop = { id: 'loop', name: 'x', price: 0, prep: true, yieldQty: 1, yieldUnit: 'יחידה', items: [{ recipeId: 'loop', name: '', qty: 1, unit: 'יחידה' }] };
+    expect(recipeCost(loop, products, new Map([['loop', loop]])).missing).toBe(true);
+  });
+  it('guesses what one unit holds', () => {
+    expect(guessContent("ג'יי ג'יי וויטלי, לונדון דריי ג'ין 1 ליטר", 'יחידה')).toEqual({ content: 1000, contentUnit: 'מ"ל' });
+    expect(guessContent('סטולי פרימיום ליטר', 'יחידה')).toEqual({ content: 1000, contentUnit: 'מ"ל' });
+    expect(guessContent('בירה שושנע 20 ליטר חבית', "חבית 20 ל'")).toEqual({ content: 20000, contentUnit: 'מ"ל' });
+    expect(guessContent('עגבניות מרוסקות במרקם עדין 5 ק"ג (6*6)', 'יח\' 5 ק"ג')).toEqual({ content: 5000, contentUnit: 'גרם' });
+    expect(guessContent('ויולייף מוצרלה טבעונית גוש 400גרם', "יח' 400 גר'")).toEqual({ content: 400, contentUnit: 'גרם' });
+    expect(guessContent('סודה 275 מ"ל בקבוק 24 יח\'', 'קרטון 24')).toEqual({ content: 24, contentUnit: 'יחידות' });
+    expect(guessContent('נשר מאלט ח"פ 330 בקבוק שישייה', 'מארז 4 שישיות')).toEqual({ content: 24, contentUnit: 'יחידות' });
+    expect(guessContent('בירה קסטיל רוז\' 330 מ"ל', 'בקבוק')).toEqual({ content: 330, contentUnit: 'מ"ל' });
+    expect(guessContent('טקילה קוארבו אספסיאל סילבר ליטר 100 ס"ל 35%', 'יחידה')).toEqual({ content: 1000, contentUnit: 'מ"ל' });
+    expect(guessContent('עמיאל ארק אורגינל 70 סל', 'יחידה')).toEqual({ content: 700, contentUnit: 'מ"ל' });
+    expect(guessContent('שוקולית בקופסא 500ג עלית', 'יחידה')).toEqual({ content: 500, contentUnit: 'גרם' });
+    expect(guessContent("מרגריטה זוגית פיצה איטליה 28 יח - 430 גר'", 'ארגז')).toEqual({ content: 28, contentUnit: 'יחידות' });
+    expect(guessContent('סוכר מקלות לבן- 1000 יח', 'יחידה')).toEqual({ content: 1000, contentUnit: 'יחידות' });
+    expect(guessContent('6 לימונים', 'יחידה')).toBeNull();
+    expect(guessContent('מוצרלה', 'ק"ג')).toBeNull();
+  });
   it('suggested menu price', () => {
     expect(suggestedPrice(9, 30, 0.18)).toBe(36); // 9 / 0.3 = 30, with VAT 35.4 -> 36
+  });
+});
+
+describe('recipes file', () => {
+  it('dishes, preps and products by supplier + name', () => {
+    const products = new Map<string, FinProduct>([['drive|טמפו|קמח', { id: 'drive|טמפו|קמח', name: 'קמח', supplier: 'טמפו', unit: 'ק"ג', price: 4, source: 'drive' }]]);
+    const csv = 'מנה,סוג,קטגוריה,מחיר,תפוקה,יחידת תפוקה,מרכיב,ספק,כמות,יחידה,עלות\n' +
+      'כדור בצק,הכנה,,,10,כדור,קמח,טמפו,2,ק"ג,\n' +
+      'מרגריטה,מנה,פיצות,49,,,כדור בצק,,1,כדור,\n' +
+      'מרגריטה,,,,,,שמן זית,,5,מ"ל,0.04\n' +
+      'מרגריטה,,,,,,פרמזן,,2,גרם,\n';
+    const { recipes, unmatched } = parseRecipesCsv(csv, products);
+    expect(recipes.map((r) => [r.name, !!r.prep, r.price, r.items.length])).toEqual([['כדור בצק', true, 0, 1], ['מרגריטה', false, 49, 3]]);
+    const pizza = recipes[1];
+    expect(pizza.items[0].recipeId).toBe(recipes[0].id);
+    expect(pizza.items[1].cost).toBe(0.04);
+    expect(unmatched).toEqual(['פרמזן']);
+    const map = new Map(recipes.map((r) => [r.id, r]));
+    expect(recipeCost(pizza, products, map).cost).toBe(1); // 8/10 + 5 * 0.04
   });
 });
 
