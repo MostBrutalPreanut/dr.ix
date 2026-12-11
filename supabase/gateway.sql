@@ -6,7 +6,10 @@
 --   * Closes the open door of the first version: nobody can read or write the tables
 --     directly any more.
 --   * All access goes through the functions below, which check, on the server:
---       - who you are (name + PIN, bcrypt-hashed, 5 wrong tries lock the account for 5 min)
+--       - who you are (name + PIN, bcrypt-hashed; 3 wrong tries lock the account for 5 min,
+--         3 more after that lock it for an hour)
+--       - finance (the "כספים" screens) needs a second, 6-digit finance code and a short
+--         finance session, and only people given finance access (view / edit) can use it
 --       - what you may do (staff vs manager, per collection - see the `acl` table)
 --   * Creates the employees table with the starting team (everyone's PIN is 0000
 --     and must be changed on first login).
@@ -37,8 +40,27 @@ create table if not exists public.employees (
 
 -- Upgrade for existing installs: a person who may edit the inventory list (besides managers).
 alter table public.employees add column if not exists inventory_editor boolean not null default false;
+-- Lockout steps: how many locks in a row (the second and later locks last an hour).
+alter table public.employees add column if not exists lock_strikes int not null default 0;
+-- Finance: who may see ('view') or also change ('edit') the finance screens, and their own 6-digit finance code.
+alter table public.employees add column if not exists finance_access text not null default 'none';
+alter table public.employees drop constraint if exists employees_finance_access_check;
+alter table public.employees add constraint employees_finance_access_check
+  check (finance_access in ('none', 'view', 'edit'));
+alter table public.employees add column if not exists finance_pin_hash text;
+alter table public.employees add column if not exists fin_failed_attempts int not null default 0;
+alter table public.employees add column if not exists fin_lock_strikes int not null default 0;
+alter table public.employees add column if not exists fin_locked_until timestamptz;
 
 create table if not exists public.sessions (
+  token_hash   text primary key,
+  employee_id  text not null references public.employees (id) on delete cascade,
+  created_at   timestamptz not null default now(),
+  expires_at   timestamptz not null
+);
+
+-- Opened with the 6-digit finance code; short-lived (the app also forgets it when it is closed).
+create table if not exists public.finance_sessions (
   token_hash   text primary key,
   employee_id  text not null references public.employees (id) on delete cascade,
   created_at   timestamptz not null default now(),
@@ -92,10 +114,11 @@ alter table public.docs      enable row level security;
 alter table public.employees enable row level security;
 alter table public.sessions  enable row level security;
 alter table public.acl       enable row level security;
+alter table public.finance_sessions enable row level security;
 
 drop policy if exists "phase1 open access" on public.docs;   -- the open door of version 1
 
-revoke all on public.docs, public.employees, public.sessions, public.acl from anon, authenticated;
+revoke all on public.docs, public.employees, public.sessions, public.acl, public.finance_sessions from anon, authenticated;
 
 -- Old employee documents (with PIN hashes) from the first version are not used any more.
 delete from public.docs where collection = 'employees';
@@ -126,6 +149,12 @@ begin
   if not exists (select 1 from public.migrations where name = 'gaia-inventory-editor') then
     update public.employees set inventory_editor = true where id = 'gaia';
     insert into public.migrations (name) values ('gaia-inventory-editor');
+  end if;
+  -- Finance: Elad edits; Midori, Ari and Gaia see. Changed later in the app (finance -> permissions).
+  if not exists (select 1 from public.migrations where name = 'finance-access-v1') then
+    update public.employees set finance_access = 'edit' where id = 'elad';
+    update public.employees set finance_access = 'view' where id in ('midori', 'ari', 'gaia');
+    insert into public.migrations (name) values ('finance-access-v1');
   end if;
 end;
 $fn$;
@@ -160,7 +189,31 @@ immutable
 as $fn$
   select jsonb_build_object(
     'id', e.id, 'name', e.name, 'role', e.role,
-    'mustChangePin', e.must_change_pin, 'inventoryEditor', e.inventory_editor, 'createdAt', e.created_at);
+    'mustChangePin', e.must_change_pin, 'inventoryEditor', e.inventory_editor,
+    'financeAccess', e.finance_access, 'hasFinancePin', e.finance_pin_hash is not null,
+    'createdAt', e.created_at);
+$fn$;
+
+-- ---------- wrong codes ---------------------------------------------------------------
+-- 3 wrong codes in a row lock for 5 minutes; 3 more after that lock for an hour (and so on).
+-- A day without a lock forgets the earlier ones. Returns the seconds to wait, or null (not locked yet).
+create or replace function public._lock_step(p_fails int, p_strikes int, p_locked_until timestamptz,
+                                             out fails int, out strikes int, out locked_until timestamptz, out wait int)
+language plpgsql
+as $fn$
+begin
+  strikes := case when p_locked_until is not null and p_locked_until < now() - interval '1 day' then 0
+                  else coalesce(p_strikes, 0) end;
+  fails := coalesce(p_fails, 0) + 1;
+  locked_until := p_locked_until;
+  wait := null;
+  if fails >= 3 then
+    strikes := strikes + 1;
+    wait := case when strikes >= 2 then 3600 else 300 end;
+    locked_until := now() + make_interval(secs => wait);
+    fails := 0;
+  end if;
+end;
 $fn$;
 
 -- ---------- sign in / out ----------------------------------------------------------
@@ -187,6 +240,7 @@ as $fn$
 declare
   e public.employees;
   v_token text;
+  st record;
 begin
   select * into e from public.employees where id = p_id;
   if not found then
@@ -199,7 +253,7 @@ begin
   end if;
 
   if e.pin_hash = crypt(coalesce(p_pin, ''), e.pin_hash) then
-    update public.employees set failed_attempts = 0, locked_until = null where id = e.id;
+    update public.employees set failed_attempts = 0, lock_strikes = 0, locked_until = null where id = e.id;
     delete from public.sessions where expires_at < now();
     v_token := encode(gen_random_bytes(32), 'hex');
     insert into public.sessions (token_hash, employee_id, expires_at)
@@ -207,11 +261,13 @@ begin
     return jsonb_build_object('ok', true, 'token', v_token, 'employee', public._employee_json(e));
   end if;
 
-  if e.failed_attempts + 1 >= 5 then
-    update public.employees set failed_attempts = 0, locked_until = now() + interval '5 minutes' where id = e.id;
-    return jsonb_build_object('ok', false, 'reason', 'locked', 'retryAfterSeconds', 300);
+  select * into st from public._lock_step(e.failed_attempts, e.lock_strikes, e.locked_until);
+  update public.employees
+     set failed_attempts = st.fails, lock_strikes = st.strikes, locked_until = st.locked_until
+   where id = e.id;
+  if st.wait is not null then
+    return jsonb_build_object('ok', false, 'reason', 'locked', 'retryAfterSeconds', st.wait);
   end if;
-  update public.employees set failed_attempts = failed_attempts + 1 where id = e.id;
   return jsonb_build_object('ok', false, 'reason', 'bad_pin');
 end;
 $fn$;
@@ -358,9 +414,10 @@ begin
   if e.role <> 'manager' then raise exception 'forbidden'; end if;
   update public.employees
      set pin_hash = crypt('0000', gen_salt('bf')), must_change_pin = true,
-         failed_attempts = 0, locked_until = null
+         failed_attempts = 0, lock_strikes = 0, locked_until = null
    where id = p_id;
   delete from public.sessions where employee_id = p_id;
+  delete from public.finance_sessions where employee_id = p_id;
   return jsonb_build_object('ok', true);
 end;
 $fn$;
@@ -540,6 +597,289 @@ begin
 end;
 $fn$;
 
+-- ---------- finance ("כספים") -------------------------------------------------------
+-- Separate from the generic documents: the finance collections are NOT in `acl`, so api_list / api_upsert
+-- refuse them. They are reachable only through the functions below, which need BOTH the sign-in token
+-- and a finance session (opened with the person's 6-digit finance code, valid 3 hours), and check the
+-- person's finance access on every call ('view' reads, 'edit' also writes).
+
+create or replace function public._fin_collection(p_collection text)
+returns void
+language plpgsql
+immutable
+as $fn$
+begin
+  if p_collection is null or p_collection not in
+     ('fin_tx', 'fin_sales', 'fin_goals', 'fin_products', 'fin_recipes', 'fin_settings') then
+    raise exception 'forbidden';
+  end if;
+end;
+$fn$;
+
+create or replace function public._fin_auth(p_token text, p_fin_token text, p_need text)
+returns public.employees
+language plpgsql
+security definer
+set search_path = public, extensions
+as $fn$
+declare
+  e public.employees := public._auth(p_token);
+begin
+  if e.finance_access = 'none' or (p_need = 'edit' and e.finance_access <> 'edit') then
+    raise exception 'forbidden';
+  end if;
+  if not exists (
+    select 1 from public.finance_sessions f
+    where f.token_hash = encode(digest(coalesce(p_fin_token, ''), 'sha256'), 'hex')
+      and f.employee_id = e.id and f.expires_at > now()) then
+    raise exception 'finance_locked';
+  end if;
+  return e;
+end;
+$fn$;
+
+-- First time (or after an editor reset it): choose the 6-digit finance code, proven with the sign-in PIN.
+-- Changing an existing finance code needs the old finance code.
+create or replace function public.api_fin_set_pin(p_token text, p_proof text, p_new text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $fn$
+declare
+  e public.employees := public._auth(p_token);
+  st record;
+  v_ok boolean;
+begin
+  if e.finance_access = 'none' then raise exception 'forbidden'; end if;
+  if length(coalesce(p_new, '')) <> 6 or p_new ~ '[^0-9]' or p_new ~ '^(\d)\1{5}$' or p_new in ('123456', '654321') then
+    return jsonb_build_object('ok', false, 'reason', 'invalid_pin');
+  end if;
+  if e.finance_pin_hash is null then
+    if e.locked_until is not null and e.locked_until > now() then
+      return jsonb_build_object('ok', false, 'reason', 'locked',
+        'retryAfterSeconds', ceil(extract(epoch from (e.locked_until - now())))::int);
+    end if;
+    v_ok := e.pin_hash = crypt(coalesce(p_proof, ''), e.pin_hash);
+    if not v_ok then
+      select * into st from public._lock_step(e.failed_attempts, e.lock_strikes, e.locked_until);
+      update public.employees set failed_attempts = st.fails, lock_strikes = st.strikes, locked_until = st.locked_until
+       where id = e.id;
+      if st.wait is not null then
+        return jsonb_build_object('ok', false, 'reason', 'locked', 'retryAfterSeconds', st.wait);
+      end if;
+      return jsonb_build_object('ok', false, 'reason', 'bad_pin');
+    end if;
+  else
+    if e.fin_locked_until is not null and e.fin_locked_until > now() then
+      return jsonb_build_object('ok', false, 'reason', 'locked',
+        'retryAfterSeconds', ceil(extract(epoch from (e.fin_locked_until - now())))::int);
+    end if;
+    v_ok := e.finance_pin_hash = crypt(coalesce(p_proof, ''), e.finance_pin_hash);
+    if not v_ok then
+      select * into st from public._lock_step(e.fin_failed_attempts, e.fin_lock_strikes, e.fin_locked_until);
+      update public.employees set fin_failed_attempts = st.fails, fin_lock_strikes = st.strikes, fin_locked_until = st.locked_until
+       where id = e.id;
+      if st.wait is not null then
+        return jsonb_build_object('ok', false, 'reason', 'locked', 'retryAfterSeconds', st.wait);
+      end if;
+      return jsonb_build_object('ok', false, 'reason', 'bad_pin');
+    end if;
+  end if;
+  update public.employees
+     set finance_pin_hash = crypt(p_new, gen_salt('bf')),
+         fin_failed_attempts = 0, fin_lock_strikes = 0, fin_locked_until = null
+   where id = e.id;
+  delete from public.finance_sessions where employee_id = e.id;
+  return jsonb_build_object('ok', true);
+end;
+$fn$;
+
+create or replace function public.api_fin_unlock(p_token text, p_pin text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $fn$
+declare
+  e public.employees := public._auth(p_token);
+  st record;
+  v_token text;
+begin
+  if e.finance_access = 'none' then raise exception 'forbidden'; end if;
+  if e.finance_pin_hash is null then
+    return jsonb_build_object('ok', false, 'reason', 'no_pin');
+  end if;
+  if e.fin_locked_until is not null and e.fin_locked_until > now() then
+    return jsonb_build_object('ok', false, 'reason', 'locked',
+      'retryAfterSeconds', ceil(extract(epoch from (e.fin_locked_until - now())))::int);
+  end if;
+  if e.finance_pin_hash = crypt(coalesce(p_pin, ''), e.finance_pin_hash) then
+    update public.employees set fin_failed_attempts = 0, fin_lock_strikes = 0, fin_locked_until = null where id = e.id;
+    delete from public.finance_sessions where expires_at < now();
+    v_token := encode(gen_random_bytes(32), 'hex');
+    insert into public.finance_sessions (token_hash, employee_id, expires_at)
+    values (encode(digest(v_token, 'sha256'), 'hex'), e.id, now() + interval '3 hours');
+    return jsonb_build_object('ok', true, 'finToken', v_token, 'expiresInSeconds', 3 * 3600);
+  end if;
+  select * into st from public._lock_step(e.fin_failed_attempts, e.fin_lock_strikes, e.fin_locked_until);
+  update public.employees set fin_failed_attempts = st.fails, fin_lock_strikes = st.strikes, fin_locked_until = st.locked_until
+   where id = e.id;
+  if st.wait is not null then
+    return jsonb_build_object('ok', false, 'reason', 'locked', 'retryAfterSeconds', st.wait);
+  end if;
+  return jsonb_build_object('ok', false, 'reason', 'bad_pin');
+end;
+$fn$;
+
+create or replace function public.api_fin_lock(p_token text, p_fin_token text)
+returns void
+language sql
+security definer
+set search_path = public, extensions
+as $fn$
+  delete from public.finance_sessions where token_hash = encode(digest(coalesce(p_fin_token, ''), 'sha256'), 'hex');
+$fn$;
+
+create or replace function public.api_fin_list(
+  p_token text, p_fin_token text, p_collection text, p_from text default null, p_to text default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $fn$
+begin
+  perform public._fin_collection(p_collection);
+  perform public._fin_auth(p_token, p_fin_token, 'view');
+  return coalesce((
+    select jsonb_agg(t.data order by t.id)
+    from (
+      select d.id, d.data from public.docs d
+      where d.collection = p_collection
+        and (p_from is null or d.id collate "C" >= p_from)
+        and (p_to   is null or d.id collate "C" <= p_to)
+      order by d.id collate "C"
+      limit 20000
+    ) t), '[]'::jsonb);
+end;
+$fn$;
+
+create or replace function public.api_fin_upsert(p_token text, p_fin_token text, p_collection text, p_doc jsonb)
+returns void
+language plpgsql
+security definer
+set search_path = public, extensions
+as $fn$
+begin
+  perform public._fin_collection(p_collection);
+  perform public._fin_auth(p_token, p_fin_token, 'edit');
+  if p_doc is null or jsonb_typeof(p_doc) <> 'object' or coalesce(p_doc ->> 'id', '') = '' then
+    raise exception 'invalid document';
+  end if;
+  if octet_length(p_doc::text) > 200000 then raise exception 'document too large'; end if;
+  insert into public.docs (collection, id, data, updated_at)
+  values (p_collection, p_doc ->> 'id', p_doc, now())
+  on conflict (collection, id) do update set data = excluded.data, updated_at = now();
+end;
+$fn$;
+
+create or replace function public.api_fin_remove(p_token text, p_fin_token text, p_collection text, p_id text)
+returns void
+language plpgsql
+security definer
+set search_path = public, extensions
+as $fn$
+begin
+  perform public._fin_collection(p_collection);
+  perform public._fin_auth(p_token, p_fin_token, 'edit');
+  delete from public.docs where collection = p_collection and id = p_id;
+end;
+$fn$;
+
+-- Imports: in one step, removes the documents of one source in an id range (e.g. a whole year of the
+-- accountant's ledger) and writes the new ones. Running the same import twice gives the same result.
+create or replace function public.api_fin_replace(
+  p_token text, p_fin_token text, p_collection text, p_from text, p_to text, p_source text, p_docs jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $fn$
+declare
+  v_removed int;
+begin
+  perform public._fin_collection(p_collection);
+  perform public._fin_auth(p_token, p_fin_token, 'edit');
+  -- no range (null) = the whole collection
+  if (p_from is not null and p_to is not null and p_from collate "C" > p_to) or coalesce(p_source, '') = '' then
+    raise exception 'invalid range';
+  end if;
+  if p_docs is null or jsonb_typeof(p_docs) <> 'array' or jsonb_array_length(p_docs) > 10000 then
+    raise exception 'invalid documents';
+  end if;
+  if octet_length(p_docs::text) > 8000000 then raise exception 'documents too large'; end if;
+  if exists (
+    select 1 from jsonb_array_elements(p_docs) x
+    where jsonb_typeof(x) <> 'object' or coalesce(x ->> 'id', '') = ''
+       or (x ->> 'id') collate "C" < p_from or (x ->> 'id') collate "C" > p_to
+       or x ->> 'source' is distinct from p_source) then
+    raise exception 'invalid document';
+  end if;
+  delete from public.docs d
+   where d.collection = p_collection and d.data ->> 'source' = p_source
+     and (p_from is null or d.id collate "C" >= p_from) and (p_to is null or d.id collate "C" <= p_to);
+  get diagnostics v_removed = row_count;
+  insert into public.docs (collection, id, data, updated_at)
+  select p_collection, x ->> 'id', x, now() from jsonb_array_elements(p_docs) x
+  on conflict (collection, id) do update set data = excluded.data, updated_at = now();
+  return jsonb_build_object('ok', true, 'removed', v_removed, 'written', jsonb_array_length(p_docs));
+end;
+$fn$;
+
+-- Who sees the finance screens. Only someone with 'edit' (and an open finance session) can change it.
+create or replace function public.api_fin_set_access(p_token text, p_fin_token text, p_id text, p_access text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $fn$
+declare
+  e public.employees := public._fin_auth(p_token, p_fin_token, 'edit');
+begin
+  if p_access not in ('none', 'view', 'edit') then
+    return jsonb_build_object('ok', false, 'reason', 'invalid');
+  end if;
+  if p_access <> 'edit'
+     and (select finance_access from public.employees where id = p_id) = 'edit'
+     and (select count(*) from public.employees where finance_access = 'edit') <= 1 then
+    return jsonb_build_object('ok', false, 'reason', 'last_editor');
+  end if;
+  update public.employees set finance_access = p_access where id = p_id;
+  if p_access = 'none' then
+    delete from public.finance_sessions where employee_id = p_id;
+  end if;
+  return jsonb_build_object('ok', true);
+end;
+$fn$;
+
+-- Forgotten finance code: an editor clears it; the person chooses a new one (proven with their sign-in PIN).
+create or replace function public.api_fin_reset_pin(p_token text, p_fin_token text, p_id text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $fn$
+declare
+  e public.employees := public._fin_auth(p_token, p_fin_token, 'edit');
+begin
+  update public.employees
+     set finance_pin_hash = null, fin_failed_attempts = 0, fin_lock_strikes = 0, fin_locked_until = null
+   where id = p_id;
+  delete from public.finance_sessions where employee_id = p_id;
+  return jsonb_build_object('ok', true);
+end;
+$fn$;
+
 -- ---------- who may call what -------------------------------------------------------
 
 revoke execute on all functions in schema public from public, anon, authenticated;
@@ -560,5 +900,14 @@ grant execute on function
   public.api_list(text, text, text, text),
   public.api_upsert(text, text, jsonb),
   public.api_remove(text, text, text),
-  public.api_my_tips(text, text, text)
+  public.api_my_tips(text, text, text),
+  public.api_fin_set_pin(text, text, text),
+  public.api_fin_unlock(text, text),
+  public.api_fin_lock(text, text),
+  public.api_fin_list(text, text, text, text, text),
+  public.api_fin_upsert(text, text, text, jsonb),
+  public.api_fin_remove(text, text, text, text),
+  public.api_fin_replace(text, text, text, text, text, text, jsonb),
+  public.api_fin_set_access(text, text, text, text),
+  public.api_fin_reset_pin(text, text, text)
 to anon, authenticated;

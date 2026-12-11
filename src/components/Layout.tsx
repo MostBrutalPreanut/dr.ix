@@ -22,7 +22,7 @@ export function LangSwitch() {
 }
 
 export function Layout() {
-  const { user, canEditInventory } = useAuth();
+  const { user, canEditInventory, canSeeFinance } = useAuth();
   const { pathname } = useLocation();
   const connection = useConnection();
   // a new screen always starts at the top (the header is sticky, so a kept scroll position would hide the title)
@@ -72,7 +72,7 @@ export function Layout() {
             <span className="ico">🎲</span>
             <span>{t('משחקים')}</span>
           </NavLink>
-          {canEditInventory && (
+          {(canEditInventory || canSeeFinance) && (
             <NavLink to="/admin">
               <span className="ico">⚙️</span>
               <span>{t('ניהול')}</span>

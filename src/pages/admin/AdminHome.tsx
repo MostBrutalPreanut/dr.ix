@@ -12,9 +12,14 @@ const ITEMS = [
   ['/admin/wix', '🔌', tn('חיבור Wix'), tn('בדיקה שההזמנות נטענות והערות הלקוחות מופיעות')],
 ] as const;
 
+const FINANCE = ['/finance', '💰', tn('כספים'), tn('הכנסות, הוצאות, יעדים, מחשבון מנות ודוחות')] as const;
+
 export default function AdminHome() {
-  const { isManager } = useAuth();
-  const items = isManager ? ITEMS : ITEMS.filter(([to]) => to === '/admin/inventory');
+  const { isManager, canEditInventory, canSeeFinance } = useAuth();
+  const items = [
+    ...(canSeeFinance ? [FINANCE] : []),
+    ...(isManager ? ITEMS : canEditInventory ? ITEMS.filter(([to]) => to === '/admin/inventory') : []),
+  ];
   return (
     <>
       <h1>{t('⚙️ ניהול')}</h1>

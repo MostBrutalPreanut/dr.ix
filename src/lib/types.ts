@@ -4,12 +4,18 @@ export interface Doc {
 
 export type Role = 'manager' | 'staff';
 
+/** Finance screens: none, read only, or read and change (independent of manager / staff). */
+export type FinanceAccess = 'none' | 'view' | 'edit';
+
 export interface Employee extends Doc {
   name: string;
   role: Role;
   pinHash: string;
   mustChangePin: boolean;
   inventoryEditor?: boolean;
+  financeAccess?: FinanceAccess;
+  /** demo mode only (the server keeps its own bcrypt hash) */
+  financePinHash?: string;
   createdAt: string;
 }
 
@@ -22,6 +28,10 @@ export interface PublicEmployee {
   mustChangePin?: boolean;
   /** May edit the inventory list although not a manager. */
   inventoryEditor?: boolean;
+  /** Finance screens ('none' when missing). */
+  financeAccess?: FinanceAccess;
+  /** Has chosen a 6-digit finance code. */
+  hasFinancePin?: boolean;
   createdAt?: string;
 }
 

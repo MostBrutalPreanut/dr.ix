@@ -94,12 +94,14 @@ function sharedApi(): EmployeeApi {
 const SESSION_KEY = 'drix:session';
 const COL = 'employees';
 
-const publicOf = ({ id, name, role, mustChangePin, inventoryEditor, createdAt }: Employee): PublicEmployee => ({
+const publicOf = ({ id, name, role, mustChangePin, inventoryEditor, financeAccess, financePinHash, createdAt }: Employee): PublicEmployee => ({
   id,
   name,
   role,
   mustChangePin,
   inventoryEditor,
+  financeAccess: financeAccess ?? 'none',
+  hasFinancePin: Boolean(financePinHash),
   createdAt,
 });
 
