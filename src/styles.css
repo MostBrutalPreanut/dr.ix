@@ -1695,3 +1695,68 @@ a.plain-link {
 .fin-item .row button {
   flex: none;
 }
+
+/* events */
+.event-card.today {
+  border-color: var(--yellow);
+}
+.event-card.mine {
+  border-inline-start: 5px solid var(--blue);
+}
+button.event-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.event-title {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.event-title strong {
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+}
+.event-body {
+  margin-top: 0.6rem;
+}
+.event-field {
+  margin-top: 0.5rem;
+}
+.event-field .note-text {
+  margin: 0;
+}
+.event-body .shift-block > * + * {
+  margin-top: 0.45rem;
+}
+.event-missing {
+  color: var(--accent);
+  font-weight: 700;
+  margin: 0;
+}
+.event-actions {
+  margin-top: 0.7rem;
+  padding-top: 0.6rem;
+  border-top: 1px dashed var(--line);
+}
+.event-form input[type='time'],
+.event-form select {
+  width: auto;
+}
+.summary-line.event-warn {
+  border-inline-start: 5px solid var(--accent);
+}
+.event-body button.chip.pick.shift-pick {
+  white-space: normal;
+  text-align: start;
+}

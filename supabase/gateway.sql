@@ -103,7 +103,8 @@ insert into public.acl (collection, read_role, write_role) values
   ('shiftDays',        'any',    'manager'),
   ('shiftAssign',      'manager', 'manager'),
   ('schedulePublished','any',    'manager'),
-  ('shiftRequests',    'self',   'self')
+  ('shiftRequests',    'self',   'self'),
+  ('events',           'any',    'manager')
 on conflict (collection) do nothing;
 -- tip amounts are for managers only (employees may add, never read) - also fixes an earlier install
 update public.acl set read_role = 'manager' where collection = 'tipEntries';

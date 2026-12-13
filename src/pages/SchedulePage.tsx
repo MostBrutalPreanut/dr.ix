@@ -99,6 +99,11 @@ export default function SchedulePage() {
         </button>
       )}
 
+      <Link to="/events" className="card summary-line">
+        <span>🎉 <strong>{t('אירועים')}</strong>{' '}{t('- פרטים, הזמנות אוכל ובקשה לעבוד באירוע')}</span>
+        <span className="muted">{t('←')}</span>
+      </Link>
+
       <WeekNav week={week} min={min} max={max} onChange={setWeek} current={thisWeek} />
 
       {!current && !published.loading && <p className="muted empty">{t('הסידור לשבוע הזה עדיין לא פורסם.')}</p>}
