@@ -173,7 +173,8 @@ export function useCollection<T extends Doc>(name: string, seed?: Seed<T>, range
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       setError(message);
-      if (!/unauthorized/i.test(message)) reportFail(message); // a sign-out is handled elsewhere
+      // a sign-out is handled elsewhere; "forbidden" is a permission answer (e.g. a collection the server does not know yet), not a connection problem
+      if (!/unauthorized|forbidden/i.test(message)) reportFail(message);
     } finally {
       setLoading(false);
     }

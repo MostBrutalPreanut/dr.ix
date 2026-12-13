@@ -23,6 +23,7 @@ import ScheduleRequestPage from './pages/ScheduleRequestPage';
 import AdminSchedule from './pages/admin/AdminSchedule';
 import ScheduleHistory from './pages/admin/ScheduleHistory';
 import TipsPage from './pages/TipsPage';
+import EventsPage from './pages/EventsPage';
 import FinanceGate from './pages/finance/FinanceGate';
 import FinanceHome from './pages/finance/FinanceHome';
 import FinanceTx from './pages/finance/FinanceTx';
@@ -48,6 +49,7 @@ function Gate() {
         <Route path="tips" element={<TipsPage />} />
         <Route path="schedule" element={<SchedulePage />} />
         <Route path="schedule/request" element={<ScheduleRequestPage />} />
+        <Route path="events" element={<EventsPage />} />
         <Route path="inventory" element={<InventoryPage />} />
         <Route path="handbook" element={<HandbookList />} />
         <Route path="handbook/:id" element={<HandbookSectionPage />} />

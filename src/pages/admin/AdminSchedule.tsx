@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
-import { backend, idPrefix, newId, useCollection } from '../../lib/db';
+import { backend, idPrefix, useCollection } from '../../lib/db';
 import { addDays, formatLongDate, weekStart, weekdayOf } from '../../lib/dates';
 import { useBusinessDate } from '../../lib/useBusinessDate';
 import { MAX_STAFF, PREP_ID, PREP_PEOPLE, PREP_WEEKDAYS, START_CHOICES, assignmentId, buildWeek, byOrder, effectiveShifts, hasUnpublishedChanges, isPrep, isTime, prepAsDays, prepText, prepWeek, requestKey, templateShifts } from '../../lib/rota';
-import type { PublishedDay, PublishedWeek, Settings, ShiftAssignment, ShiftDay, ShiftDef, ShiftRequest } from '../../lib/types';
+import type { CafeEvent, PublishedDay, PublishedWeek, Settings, ShiftAssignment, ShiftDay, ShiftDef, ShiftRequest } from '../../lib/types';
 import type { PrepDay } from '../../lib/rota';
 import type { SavedColor } from '../../lib/rotaColors';
 import { fillColors, hexOf, personColor } from '../../lib/rotaColors';
@@ -25,7 +25,10 @@ export default function AdminSchedule() {
   const thisWeek = weekStart(today);
   const min = addDays(thisWeek, -7 * BACK_WEEKS);
   const max = addDays(thisWeek, 7 * FORWARD_WEEKS);
-  const [week, setWeek] = useState(addDays(thisWeek, 7)); // the week that is usually being planned
+  // the week that is usually being planned, unless a link asked for another one (?week=YYYY-MM-DD, from the events screen)
+  const [params] = useSearchParams();
+  const asked = params.get('week') ?? '';
+  const [week, setWeek] = useState(/^\d{4}-\d{2}-\d{2}$/.test(asked) && asked >= min && asked <= max ? weekStart(asked) : addDays(thisWeek, 7));
   const [editDay, setEditDay] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [view, setViewState] = useState<'grid' | 'list'>(() => {
@@ -251,18 +254,15 @@ export default function AdminSchedule() {
       />
 
       <EventsSection
-        today={today}
         events={upcoming.items}
-        onAdd={(date, shift, note) => guard(async () => {
-          const base = dayDoc(date);
-          await saveDay({ ...base, shifts: [...base.shifts, shift], ...(note ? { note } : {}) });
-          setWeek(weekStart(date));
-        })}
         onRemove={(date, shiftId) => guard(async () => {
           const base = dayDoc(date);
           const shifts = base.shifts.filter((s) => s.id !== shiftId);
           await saveDay({ ...base, shifts });
           await dropAssignments(date, shifts.map((x) => x.id));
+          // the event's details (events screen) go with it
+          const details = (await backend.list('events', idPrefix(date))) as CafeEvent[];
+          await Promise.all(details.filter((x) => x.shiftId === shiftId).map((x) => backend.remove('events', x.id)));
         })}
         onGo={(date) => { setWeek(weekStart(date)); setEditDay(date); }}
       />
@@ -466,24 +466,14 @@ function PrepSection({ days, people, colorOf, nameOf, onAdd, onRemove }: {
 }
 
 /** Special events (usually other opening hours), announced up to a few months ahead. */
-function EventsSection({ today, events, onAdd, onRemove, onGo }: {
-  today: string;
+function EventsSection({ events, onRemove, onGo }: {
   events: ShiftDay[];
-  onAdd(date: string, shift: ShiftDef, note: string): Promise<void>;
   onRemove(date: string, shiftId: string): Promise<void>;
   onGo(date: string): void;
 }) {
-  const [date, setDate] = useState('');
-  const [title, setTitle] = useState('');
-  const [from, setFrom] = useState('19:00');
-  const [to, setTo] = useState('23:00');
-  const [start, setStart] = useState('18:30');
-  const [max, setMax] = useState(MAX_STAFF);
-  const [busy, setBusy] = useState(false);
   const list = events
     .flatMap((d) => d.shifts.filter((s) => s.event).map((s) => ({ date: d.date, shift: s })))
     .sort((a, b) => a.date.localeCompare(b.date));
-  const ok = date >= today && title.trim() !== '' && isTime(from) && isTime(start) && (!to || isTime(to));
 
   return (
     <section>
@@ -502,32 +492,10 @@ function EventsSection({ today, events, onAdd, onRemove, onGo }: {
           </span>
         </div>
       ))}
-      <form
-        className="card form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!ok || busy) return;
-          setBusy(true);
-          const shift: ShiftDef = { id: `ev-${newId().slice(0, 8)}`, label: title.trim(), from, defaultStart: start, max, event: true };
-          if (to) shift.to = to;
-          void onAdd(date, shift, '').then(() => { setTitle(''); setDate(''); }).finally(() => setBusy(false));
-        }}
-      >
-        <h3>{t('אירוע חדש')}</h3>
-        <label>{t('תאריך')}<input type="date" min={today} value={date} onChange={(e) => setDate(e.target.value)} /></label>
-        <label>{t('שם האירוע')}<input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-        <div className="row">
-          <label>{t('פתיחה')}<input type="time" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-          <label>{t('סגירה')}<input type="time" value={to} onChange={(e) => setTo(e.target.value)} /></label>
-          <label>{t('התחלת עובד')}<input type="time" value={start} onChange={(e) => setStart(e.target.value)} /></label>
-          <label>{t('כמה עובדים מתוכננים')}
-            <select value={max} onChange={(e) => setMax(Number(e.target.value))}>
-              {Array.from({ length: MAX_STAFF }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
-          </label>
-        </div>
-        <button type="submit" className="primary" disabled={!ok || busy}>{t('הוסף אירוע')}</button>
-      </form>
+      <Link to="/events" className="card summary-line">
+        <span>➕ <strong>{t('אירוע חדש')}</strong>{' '}{t('- מוסיפים במסך האירועים, עם כל הפרטים לצוות')}</span>
+        <span className="muted">{t('←')}</span>
+      </Link>
     </section>
   );
 }

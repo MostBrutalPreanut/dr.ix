@@ -340,3 +340,35 @@ export interface ShiftRequest extends Doc {
   dayNotes?: Record<string, string>;
   at: string;
 }
+
+// ---------- events ----------
+
+/**
+ * A special event (private party, tournament, workshop...) with everything the crew needs to prepare.
+ * id = `${date}|${uuid}`. When the event needs a crew of its own (outside the regular shifts) it also
+ * has a shift in the work schedule (`shiftId`, inside the day's `shiftDays` document): employees ask
+ * for it and a manager assigns them, exactly like any other shift.
+ */
+export interface CafeEvent extends Doc {
+  date: string;
+  title: string;
+  titleEn?: string;
+  from?: string;
+  to?: string;
+  guests?: number;
+  /** where in the cafe (private room, the whole place...) */
+  place?: string;
+  /** who ordered it (name and phone) */
+  contact?: string;
+  /** special requests of the customer */
+  requests?: string;
+  /** food and drinks that were ordered (free text, a line per dish) */
+  food?: string;
+  /** anything else worth knowing */
+  details?: string;
+  /** the event's own shift in the schedule (only when it needs a crew of its own) */
+  shiftId?: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt?: string;
+}
