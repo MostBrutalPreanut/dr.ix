@@ -592,7 +592,6 @@ export const UI: Record<string, string> = {
   "איש קשר (שם וטלפון, לא חובה)": "Contact (name and phone, optional)",
   "בלי שיבוץ מיוחד: הצוות הרגיל של המשמרת מטפל באירוע.": "No crew of its own: the regular shift handles the event.",
   "בקשות מיוחדות": "Special requests",
-  "האירוע הבא": "Next event",
   "האירוע יופיע בסידור כמשמרת נוספת: העובדים מבקשים לעבוד בו, ומנהל משבץ ומפרסם.": "The event will appear in the schedule as an extra shift: employees ask to work it, and a manager assigns and publishes.",
   "הוספת אירוע, בקשות מיוחדות, הזמנת אוכל ושיבוץ צוות": "Add an event, special requests, food order and crew",
   "הזמנת אוכל ושתייה": "Food and drinks order",
