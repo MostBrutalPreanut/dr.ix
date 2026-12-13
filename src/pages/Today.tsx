@@ -160,44 +160,6 @@ export default function Today() {
         })}
       </section>
 
-      <MyShiftCard today={today} />
-
-      <EventsToday today={today} />
-
-      <ReservationsSummary date={today} />
-
-      <Link to="/tips" className="card summary-line">
-        <span>💰 <strong>{t('טיפים')}</strong>{' '}{t('- הזנת סכום בסוף משמרת')}</span>
-        <span className="muted">{t('←')}</span>
-      </Link>
-
-      <section>
-        <h2>{t('✅ נהלי פתיחה וסגירה')}</h2>
-        <div className="grid2">
-          {[...checklists.items]
-            .sort((a, b) => a.order - b.order)
-            .map((c) => {
-              const itemIds = new Set(c.groups.flatMap((g) => g.items.map((i) => i.id)));
-              const done = checks.items.filter((k) => k.checklistId === c.id && itemIds.has(k.itemId)).length;
-              const closed = closures.items.find((x) => x.checklistId === c.id);
-              const pct = itemIds.size ? Math.round((done / itemIds.size) * 100) : 0;
-              return (
-                <Link key={c.id} to={`/checklist/${c.id}`} className={`card tile${closed ? ' closed' : ''}`}>
-                  <div className="tile-title">
-                    <span className="big-ico">{c.icon}</span> {tl(c.title, c.titleEn)}
-                  </div>
-                  <div className="bar">
-                    <div style={{ width: `${pct}%` }} />
-                  </div>
-                  <div className="muted small-text">
-                    {closed ? t('✓ נסגר ע"י {by} · {at}', { by: nameOf(closed.by), at: formatTime(closed.at) }) : t('{done}/{size} הושלמו', { done, size: itemIds.size })}
-                  </div>
-                </Link>
-              );
-            })}
-        </div>
-      </section>
-
       <section>
         <div className="section-head">
           <h2>{t('🧹 משימות להיום')}</h2>
@@ -260,6 +222,44 @@ export default function Today() {
             </div>
           );
         })}
+      </section>
+
+      <MyShiftCard today={today} />
+
+      <EventsToday today={today} />
+
+      <ReservationsSummary date={today} />
+
+      <Link to="/tips" className="card summary-line">
+        <span>💰 <strong>{t('טיפים')}</strong>{' '}{t('- הזנת סכום בסוף משמרת')}</span>
+        <span className="muted">{t('←')}</span>
+      </Link>
+
+      <section>
+        <h2>{t('✅ נהלי פתיחה וסגירה')}</h2>
+        <div className="grid2">
+          {[...checklists.items]
+            .sort((a, b) => a.order - b.order)
+            .map((c) => {
+              const itemIds = new Set(c.groups.flatMap((g) => g.items.map((i) => i.id)));
+              const done = checks.items.filter((k) => k.checklistId === c.id && itemIds.has(k.itemId)).length;
+              const closed = closures.items.find((x) => x.checklistId === c.id);
+              const pct = itemIds.size ? Math.round((done / itemIds.size) * 100) : 0;
+              return (
+                <Link key={c.id} to={`/checklist/${c.id}`} className={`card tile${closed ? ' closed' : ''}`}>
+                  <div className="tile-title">
+                    <span className="big-ico">{c.icon}</span> {tl(c.title, c.titleEn)}
+                  </div>
+                  <div className="bar">
+                    <div style={{ width: `${pct}%` }} />
+                  </div>
+                  <div className="muted small-text">
+                    {closed ? t('✓ נסגר ע"י {by} · {at}', { by: nameOf(closed.by), at: formatTime(closed.at) }) : t('{done}/{size} הושלמו', { done, size: itemIds.size })}
+                  </div>
+                </Link>
+              );
+            })}
+        </div>
       </section>
     </>
   );

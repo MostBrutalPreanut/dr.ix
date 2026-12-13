@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
 import { useCollection } from '../lib/db';
-import { addDays, formatLongDate, weekStart } from '../lib/dates';
+import { addDays, weekStart } from '../lib/dates';
 import { listEvents, understaffed } from '../lib/events';
 import type { EventView } from '../lib/events';
 import type { CafeEvent, PublishedWeek, ShiftDay } from '../lib/types';
@@ -11,7 +11,7 @@ import { t, tl } from '../lib/i18n';
 /** How far ahead the home screen looks for events. */
 const AHEAD_DAYS = 14;
 
-/** On the home screen: today's events, the next one coming up, and (managers) events that still miss crew. */
+/** On the home screen: today's events and (managers) events that still miss crew. */
 export function EventsToday({ today }: { today: string }) {
   const { isManager } = useAuth();
   const until = addDays(today, AHEAD_DAYS);
@@ -19,7 +19,6 @@ export function EventsToday({ today }: { today: string }) {
   const days = useCollection<ShiftDay>('shiftDays', undefined, { from: today, to: until });
   const list = listEvents(events.items, days.items, today);
   const now = list.filter((e) => e.date === today);
-  const next = list.find((e) => e.date > today);
 
   return (
     <>
@@ -36,15 +35,6 @@ export function EventsToday({ today }: { today: string }) {
           <span className="muted">{t('←')}</span>
         </Link>
       ))}
-      {next && (
-        <Link to="/events" className="card summary-line">
-          <span>
-            🎉 <strong>{t('האירוע הבא')}</strong>{' '}{tl(next.title, next.titleEn)}
-            <span className="muted small-text block">{formatLongDate(next.date)}</span>
-          </span>
-          <span className="muted">{t('←')}</span>
-        </Link>
-      )}
       {isManager && <MissingCrew today={today} until={until} events={list} />}
     </>
   );
