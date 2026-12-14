@@ -30,7 +30,7 @@ const fullDate = (d?: string) => (d ? `${shortDate(d)}/${d.slice(2, 4)}` : '');
 
 /** Products and their price before VAT (from the one-time reading of the invoices, and added by hand). */
 export default function FinanceProducts() {
-  const { canEditFinance } = useAuth();
+  const { canEditFinance, canEditProducts } = useAuth();
   const products = useFin<FinProduct>('fin_products');
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState<FinProduct | null>(null);
@@ -56,7 +56,7 @@ export default function FinanceProducts() {
       <section className="card form">
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('חיפוש מוצר או ספק')} aria-label={t('חיפוש')} />
         <p className="small-text muted">{t('{n} מוצרים', { n: products.items.length })}</p>
-        {canEditFinance && !editing && (
+        {canEditProducts && !editing && (
           <button type="button" className="primary" onClick={() => setEditing({ id: `manual|${newId()}`, name: '', unit: 'יחידה', price: 0, source: 'manual' })}>
             {t('+ מוצר חדש')}
           </button>
@@ -66,7 +66,8 @@ export default function FinanceProducts() {
         <ProductEditor
           product={editing}
           onSave={async (p) => { await products.save(p); setEditing(null); }}
-          onDelete={async () => { await products.remove(editing.id); setEditing(null); }}
+          // someone who may only add products can delete only the ones added in the app (the server checks it too)
+          onDelete={canEditFinance || editing.id.startsWith('manual|') ? async () => { await products.remove(editing.id); setEditing(null); } : undefined}
           onClose={() => setEditing(null)}
         />
       )}
@@ -95,7 +96,7 @@ export default function FinanceProducts() {
                     {p.everyDays ? ` · ${t('בערך כל {n} ימים', { n: Math.round(p.everyDays) })}` : ''}
                     {productExtras(p) && <span className="fin-day-note">{productExtras(p)}</span>}
                   </span>
-                  {canEditFinance && (
+                  {canEditProducts && (
                     <button type="button" className="small" onClick={() => setEditing(p)}>{t('עריכה')}</button>
                   )}
                 </div>
@@ -108,7 +109,7 @@ export default function FinanceProducts() {
   );
 }
 
-function ProductEditor({ product, onSave, onDelete, onClose }: { product: FinProduct; onSave(p: FinProduct): Promise<void>; onDelete(): Promise<void>; onClose(): void }) {
+function ProductEditor({ product, onSave, onDelete, onClose }: { product: FinProduct; onSave(p: FinProduct): Promise<void>; onDelete?: () => Promise<void>; onClose(): void }) {
   // A product without a size gets one guessed from its name ("1 ליטר", "5 ק\"ג", "קרטון 24"), to check before saving.
   const guess = product.content ? null : guessContent(product.name, product.unit);
   const [p, setP] = useState<FinProduct>(guess ? { ...product, ...guess } : product);
@@ -213,7 +214,7 @@ function ProductEditor({ product, onSave, onDelete, onClose }: { product: FinPro
       <div className="row">
         <button type="submit" className="primary" disabled={!p.name.trim() || !(net > 0)}>{t('שמור')}</button>
         <button type="button" onClick={onClose}>{t('ביטול')}</button>
-        {!isNew && (
+        {!isNew && onDelete && (
           <button type="button" className="danger" onClick={() => { if (confirm(t('למחוק את המוצר?'))) void onDelete(); }}>{t('מחק')}</button>
         )}
       </div>

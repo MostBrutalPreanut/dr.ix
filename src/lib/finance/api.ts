@@ -104,10 +104,13 @@ function localApi(): FinanceApi {
     }
     return ((await backend.list('employees')) as Employee[]).find((e) => e.id === id);
   };
-  const need = async (edit: boolean) => {
+  // the same rules as the server: 'view' reads, 'products' also writes products, 'edit' everything
+  const need = async (level: 'view' | 'products' | 'edit') => {
     const e = await me();
     const access = e?.financeAccess ?? 'none';
-    if (access === 'none' || (edit && access !== 'edit')) throw new Error('forbidden');
+    if (access === 'none' || (level === 'edit' && access !== 'edit') || (level === 'products' && access !== 'products' && access !== 'edit')) {
+      throw new Error('forbidden');
+    }
     if (!getFinanceToken()) onError(new Error('finance_locked'));
     return e!;
   };
@@ -144,19 +147,20 @@ function localApi(): FinanceApi {
       clearFinanceSession();
     },
     async list<T extends Doc>(c: FinCollection, range?: IdRange) {
-      await need(false);
+      await need('view');
       return sorted((await backend.list(c, range)) as T[]) as T[];
     },
     async upsert(c, doc) {
-      await need(true);
+      await need(c === 'fin_products' ? 'products' : 'edit');
       await backend.upsert(c, doc);
     },
     async remove(c, id) {
-      await need(true);
+      const e = await need(c === 'fin_products' ? 'products' : 'edit');
+      if (c === 'fin_products' && e.financeAccess !== 'edit' && !id.startsWith('manual|')) throw new Error('forbidden');
       await backend.remove(c, id);
     },
     async replace(c, range, source, docs) {
-      await need(true);
+      await need('edit');
       const before = read(c);
       const inRange = (id: string) => !range || (id >= range.from && id <= range.to);
       const keep = before.filter((d) => !(inRange(d.id) && (d as { source?: string }).source === source));
@@ -165,7 +169,7 @@ function localApi(): FinanceApi {
       return { removed: before.length - keep.length, written: docs.length };
     },
     async setAccess(id, access) {
-      await need(true);
+      await need('edit');
       const list = (await backend.list('employees')) as Employee[];
       const e = list.find((x) => x.id === id);
       if (!e) return { ok: false, reason: 'invalid' };
@@ -176,7 +180,7 @@ function localApi(): FinanceApi {
       return { ok: true };
     },
     async resetPin(id) {
-      await need(true);
+      await need('edit');
       const e = ((await backend.list('employees')) as Employee[]).find((x) => x.id === id);
       if (!e) return { ok: false, reason: 'invalid' };
       const { financePinHash: _drop, ...rest } = e;

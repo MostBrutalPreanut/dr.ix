@@ -46,7 +46,7 @@ alter table public.employees add column if not exists lock_strikes int not null 
 alter table public.employees add column if not exists finance_access text not null default 'none';
 alter table public.employees drop constraint if exists employees_finance_access_check;
 alter table public.employees add constraint employees_finance_access_check
-  check (finance_access in ('none', 'view', 'edit'));
+  check (finance_access in ('none', 'view', 'products', 'edit'));
 alter table public.employees add column if not exists finance_pin_hash text;
 alter table public.employees add column if not exists fin_failed_attempts int not null default 0;
 alter table public.employees add column if not exists fin_lock_strikes int not null default 0;
@@ -611,7 +611,7 @@ immutable
 as $fn$
 begin
   if p_collection is null or p_collection not in
-     ('fin_tx', 'fin_sales', 'fin_goals', 'fin_products', 'fin_recipes', 'fin_settings') then
+     ('fin_tx', 'fin_sales', 'fin_goals', 'fin_products', 'fin_recipes', 'fin_settings', 'fin_items') then
     raise exception 'forbidden';
   end if;
 end;
@@ -626,7 +626,10 @@ as $fn$
 declare
   e public.employees := public._auth(p_token);
 begin
-  if e.finance_access = 'none' or (p_need = 'edit' and e.finance_access <> 'edit') then
+  -- 'products' = view, and also add / change products and their prices (nothing else)
+  if e.finance_access = 'none'
+     or (p_need = 'edit' and e.finance_access <> 'edit')
+     or (p_need = 'products' and e.finance_access not in ('products', 'edit')) then
     raise exception 'forbidden';
   end if;
   if not exists (
@@ -773,7 +776,7 @@ set search_path = public, extensions
 as $fn$
 begin
   perform public._fin_collection(p_collection);
-  perform public._fin_auth(p_token, p_fin_token, 'edit');
+  perform public._fin_auth(p_token, p_fin_token, case when p_collection = 'fin_products' then 'products' else 'edit' end);
   if p_doc is null or jsonb_typeof(p_doc) <> 'object' or coalesce(p_doc ->> 'id', '') = '' then
     raise exception 'invalid document';
   end if;
@@ -790,9 +793,19 @@ language plpgsql
 security definer
 set search_path = public, extensions
 as $fn$
+declare
+  e public.employees;
 begin
   perform public._fin_collection(p_collection);
-  perform public._fin_auth(p_token, p_fin_token, 'edit');
+  if p_collection = 'fin_products' then
+    -- someone with 'products' may delete only a product that was added in the app, not one from the invoices
+    e := public._fin_auth(p_token, p_fin_token, 'products');
+    if e.finance_access <> 'edit' and coalesce(p_id, '') not like 'manual|%' then
+      raise exception 'forbidden';
+    end if;
+  else
+    perform public._fin_auth(p_token, p_fin_token, 'edit');
+  end if;
   delete from public.docs where collection = p_collection and id = p_id;
 end;
 $fn$;
@@ -847,7 +860,7 @@ as $fn$
 declare
   e public.employees := public._fin_auth(p_token, p_fin_token, 'edit');
 begin
-  if p_access not in ('none', 'view', 'edit') then
+  if p_access not in ('none', 'view', 'products', 'edit') then
     return jsonb_build_object('ok', false, 'reason', 'invalid');
   end if;
   if p_access <> 'edit'

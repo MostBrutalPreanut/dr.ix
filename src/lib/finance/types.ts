@@ -1,6 +1,6 @@
 import type { Doc } from '../types';
 
-export type FinCollection = 'fin_tx' | 'fin_sales' | 'fin_goals' | 'fin_products' | 'fin_recipes' | 'fin_settings';
+export type FinCollection = 'fin_tx' | 'fin_sales' | 'fin_goals' | 'fin_products' | 'fin_recipes' | 'fin_settings' | 'fin_items';
 
 /**
  * One line of income or expense, like a line of the accountant's ledger (כרטסת).
@@ -62,8 +62,28 @@ export interface FinGoal extends Doc {
   amount: number;
 }
 
-/** id 'main' */
+/** One item of the register's items report. */
+export interface ItemLine {
+  name: string;
+  category: string;
+  qty: number;
+  /** sales before VAT */
+  net: number;
+}
+
+/** The register's items report for a date range (a week, a month). id: `${from}|${to}` */
+export interface FinItems extends Doc {
+  from: string;
+  to: string;
+  items: ItemLine[];
+  /** 'iron' */
+  source: string;
+}
+
+/** id 'main' (settings) or 'links' (register items → dishes) */
 export interface FinSettings extends Doc {
+  /** register item name → recipe id, '-' (no cost) or '?' (not linked); id 'links' */
+  links?: Record<string, string>;
   /** share of a week's sales per weekday, Sunday first (0 = closed) */
   weekdayWeights?: number[];
   /** the target food cost, % of the price before VAT */

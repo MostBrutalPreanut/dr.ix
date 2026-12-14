@@ -7,6 +7,7 @@ import type { FinGoal, FinSale, FinSettings, FinTx } from '../../lib/finance/typ
 import { useFin } from '../../lib/finance/useFin';
 import { t } from '../../lib/i18n';
 import { BackToFinance, accountLabel, ltr, money, monthLabel, pct, shortDate, thisMonth } from './common';
+import ItemsReport from './FinanceItemsReport';
 
 type Period = { kind: 'month' | 'week'; from: string; to: string; label: string; prevFrom: string; prevTo: string };
 
@@ -115,6 +116,8 @@ export default function FinanceReport() {
         </div>
       )}
       {salesNow > 0 && <p className="muted small-text">{t('עמודה: מכירות היום (כולל מע"מ). קו: היעד היומי.')}</p>}
+
+      <ItemsReport kind={p.kind} from={p.from} to={p.to} prevFrom={p.prevFrom} prevTo={p.prevTo} />
 
       <h2>{t('רווח והפסד')}</h2>
       {now.count === 0 ? (

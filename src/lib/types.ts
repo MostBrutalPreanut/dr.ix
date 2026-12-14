@@ -5,7 +5,8 @@ export interface Doc {
 export type Role = 'manager' | 'staff';
 
 /** Finance screens: none, read only, or read and change (independent of manager / staff). */
-export type FinanceAccess = 'none' | 'view' | 'edit';
+/** 'products' = view, and also add / change products and their prices */
+export type FinanceAccess = 'none' | 'view' | 'products' | 'edit';
 
 export interface Employee extends Doc {
   name: string;
