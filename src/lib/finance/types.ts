@@ -28,11 +28,31 @@ export interface FinTx extends Doc {
 /** The register's total of one business day (including VAT). id: `${date}|${source}` */
 export interface FinSale extends Doc {
   date: string;
+  /** the day's sales including VAT (from IRON: after refunds) */
   total: number;
   guests?: number;
   /** 'z' = old Z sheets, 'manual' = typed in the app, 'iron' = the IRON register */
   source: string;
   note?: string;
+  /** the rest of IRON's daily summary */
+  iron?: IronDay;
+}
+
+/** One day of IRON's monthly summary (amounts including VAT unless named otherwise). */
+export interface IronDay {
+  z?: string;
+  transactions: number;
+  /** turnover including VAT, before refunds */
+  gross: number;
+  vat: number;
+  discounts: number;
+  refunds: number;
+  tips: number;
+  card: number;
+  cash: number;
+  transfer: number;
+  voucher: number;
+  other: number;
 }
 
 /** A sales goal (including VAT). id: `${period}|${key}` - key is YYYY-MM, the Sunday of the week, or the date. */

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
 import { financeApi } from '../../lib/finance/api';
-import { parseProductsCsv, parseRecipesCsv, parseSalesCsv } from '../../lib/finance/calc';
+import { dateRange, monthOf, parseIronDailyCsv, parseProductsCsv, parseRecipesCsv, parseSalesCsv } from '../../lib/finance/calc';
 import type { ParsedRecipes } from '../../lib/finance/calc';
 import { decodeText } from '../../lib/finance/csv';
 import { parseLedger } from '../../lib/finance/ledger';
@@ -30,6 +30,7 @@ export default function FinanceImport() {
       <BackToFinance />
       <h1>{t('📥 ייבוא נתונים')}</h1>
       <p className="muted small-text">{t('ייבוא חוזר של אותו קובץ (או קובץ מעודכן של אותה שנה) מחליף את מה שנטען קודם, בלי כפילויות.')}</p>
+      <IronImport />
       <LedgerImport />
       <SalesImport />
       <ProductsImport />
@@ -110,6 +111,65 @@ function LedgerImport() {
           <button type="button" className="primary" disabled={busy} onClick={() => void run()}>
             {busy ? t('טוען…') : t('ייבא את {year}', { year: parsed.year })}
           </button>
+        </>
+      )}
+      {msg && <p className="small-text" role="status">{msg}</p>}
+    </section>
+  );
+}
+
+/** IRON's monthly summary, day by day: several months at once; each month in a file replaces that month's IRON days. */
+function IronImport() {
+  const [rows, setRows] = useState<FinSale[] | null>(null);
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function pick(files: FileList | null) {
+    setMsg('');
+    setRows(null);
+    if (!files || files.length === 0) return;
+    const all = new Map<string, FinSale>();
+    const bad: string[] = [];
+    for (const f of Array.from(files)) {
+      const days = parseIronDailyCsv(await readFile(f));
+      if (days.length === 0) bad.push(f.name);
+      for (const d of days) all.set(d.id, d);
+    }
+    const list = [...all.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
+    if (bad.length) setMsg(t('לא נמצאו ימים של IRON בקובץ: {names}', { names: bad.join(', ') }));
+    if (list.length) setRows(list);
+  }
+  async function run() {
+    if (!rows) return;
+    setBusy(true);
+    try {
+      let written = 0;
+      for (const m of [...new Set(rows.map((r) => monthOf(r.date)))]) {
+        const r = await financeApi.replace('fin_sales', dateRange(`${m}-01`, `${m}-31`), 'iron', rows.filter((x) => monthOf(x.date) === m));
+        written += r.written;
+      }
+      clearFinanceCache();
+      setMsg(t('נטענו {n} ימים ✓', { n: written }));
+      setRows(null);
+    } catch {
+      setMsg(t('הייבוא נכשל - בדקו חיבור ונסו שוב'));
+    }
+    setBusy(false);
+  }
+  const total = rows?.reduce((a, r) => a + r.total, 0) ?? 0;
+  const months = rows ? [...new Set(rows.map((r) => monthOf(r.date)))] : [];
+  return (
+    <section className="card form">
+      <h2>{t('🧾 מכירות יומיות מ-IRON')}</h2>
+      <p className="small-text">
+        {t('ב-office.iron-pos.com: סיכום חודשי ← בוחרים חודש ← הורדה לאקסל (יום-יום). אפשר לבחור כמה חודשים יחד. ייבוא חוזר של חודש מחליף אותו, אז אפשר לייבא גם באמצע החודש.')}
+      </p>
+      <input type="file" accept=".csv,text/csv" multiple onChange={(e) => void pick(e.target.files)} aria-label={t('בחירת קבצים')} />
+      {rows && (
+        <>
+          <p>
+            {t('{n} ימים', { n: rows.length })} · {t('{n} חודשים', { n: months.length })} · {fullDate(rows[0].date)} – {fullDate(rows[rows.length - 1].date)} · {money(total)}
+          </p>
+          <button type="button" className="primary" disabled={busy} onClick={() => void run()}>{busy ? t('טוען…') : t('ייבא')}</button>
         </>
       )}
       {msg && <p className="small-text" role="status">{msg}</p>}

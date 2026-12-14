@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseLedger } from './ledger';
-import { goalsOf, guessContent, parseProductsCsv, parseRecipesCsv, unitsFor, wasteFromDaily, periodSummary, parseSalesCsv, recipeCost, salesByDay, splitVat, suggestedPrice, summarize, weightsFromHistory } from './calc';
+import { goalsOf, guessContent, ironTotals, parseIronDailyCsv, parseProductsCsv, parseRecipesCsv, unitsFor, wasteFromDaily, periodSummary, parseSalesCsv, recipeCost, salesByDay, splitVat, suggestedPrice, summarize, weightsFromHistory } from './calc';
 import { parseCsv } from './csv';
 import type { FinProduct } from './types';
 
@@ -254,6 +254,31 @@ describe('recipes file', () => {
     const { recipes, unmatched } = parseRecipesCsv('recipe,ingredient,qty,unit\nלאטה,מאצה,2,גרם\n', products);
     expect(unmatched).toEqual([]);
     expect(recipeCost(recipes[0], products).cost).toBe(2);
+  });
+});
+
+describe('IRON daily summary', () => {
+  // the layout of IRON's export (made-up numbers); the last two columns come in either order
+  const CSV =
+    '"תאריך","מספר Z","עסקאות","סועדים","מחזור כולל מע""מ","מע""מ","מכירות לפני מע""מ","הנחות","זיכויים","נטו אחרי זיכויים","טיפים","כרטיס אשראי","מזומן","אחר","שובר","העברה בנקאית"\n' +
+    '"2026-10-01","19","32","69","1180.00","180.00","1000.00","10.00","14.00","1166.00","100.00","1000.00","166.00","0.00","14.00","0.00"\n' +
+    '"2026-10-02","20, 21","10","0","590.00","90.00","500.00","0.00","0.00","590.00","50.00","500.00","40.00","0.00","0.00","50.00"\n';
+  it('reads the days by header, the sales are the net after refunds', () => {
+    const days = parseIronDailyCsv(CSV);
+    expect(days.map((d) => [d.id, d.total, d.guests])).toEqual([['2026-10-01|iron', 1166, 69], ['2026-10-02|iron', 590, undefined]]);
+    expect(days[0].iron).toMatchObject({ z: '19', transactions: 32, gross: 1180, vat: 180, refunds: 14, tips: 100, voucher: 14, transfer: 0 });
+    expect(days[1].iron).toMatchObject({ z: '20, 21', voucher: 0, transfer: 50 });
+  });
+  it('adds up a period and wins over the other sources of a day', () => {
+    const days = parseIronDailyCsv(CSV);
+    const tot = ironTotals(days, '2026-10-01', '2026-10-31')!;
+    expect([tot.days, tot.total, tot.transactions, tot.tips, tot.guests, tot.card]).toEqual([2, 1756, 42, 150, 69, 1500]);
+    const byDay = salesByDay([...days, { id: '2026-10-01|z', date: '2026-10-01', total: 9999, source: 'z' }]);
+    expect(byDay.get('2026-10-01')).toBe(1166);
+    expect(ironTotals(days, '2026-11-01', '2026-11-30')).toBeNull();
+  });
+  it('another file is not taken for IRON', () => {
+    expect(parseIronDailyCsv('date,total\n2026-10-01,100\n')).toEqual([]);
   });
 });
 

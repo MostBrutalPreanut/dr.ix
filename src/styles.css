@@ -1760,3 +1760,23 @@ button.event-head {
   white-space: normal;
   text-align: start;
 }
+.fin-iron dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem 1rem;
+  margin: 0.75rem 0 0.25rem;
+}
+.fin-iron dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.fin-iron dd {
+  margin: 0;
+  font-weight: 600;
+}
+@media (max-width: 360px) {
+  .fin-iron dl {
+    grid-template-columns: 1fr;
+  }
+}
