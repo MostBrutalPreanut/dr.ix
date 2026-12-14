@@ -21,6 +21,8 @@ interface AuthValue {
   canSeeFinance: boolean;
   /** may also change finance data, imports and finance permissions */
   canEditFinance: boolean;
+  /** may add and change products and prices (finance 'products' or 'edit') */
+  canEditProducts: boolean;
   /** reload the people list and the signed-in person (e.g. after choosing a finance code) */
   reload(): Promise<void>;
   login(employeeId: string, pin: string): Promise<LoginResult>;
@@ -126,8 +128,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ready,
       isManager: user?.role === 'manager',
       canEditInventory: user?.role === 'manager' || user?.inventoryEditor === true,
-      canSeeFinance: user?.financeAccess === 'view' || user?.financeAccess === 'edit',
+      canSeeFinance: user?.financeAccess === 'view' || user?.financeAccess === 'products' || user?.financeAccess === 'edit',
       canEditFinance: user?.financeAccess === 'edit',
+      canEditProducts: user?.financeAccess === 'products' || user?.financeAccess === 'edit',
       reload: refresh,
       login,
       logout: () => {

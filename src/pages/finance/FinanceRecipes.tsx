@@ -37,12 +37,19 @@ export default function FinanceRecipes() {
   const byId = useMemo(() => new Map(products.items.map((p) => [p.id, p])), [products.items]);
   const recipeMap: RecipeMap = useMemo(() => new Map(recipes.items.map((r) => [r.id, r])), [recipes.items]);
   const [targetText, setTargetText] = useState('');
+  const [q, setQ] = useState('');
+  // every word must be in the name, the category or one of the ingredients ("פיצה טבעונית", "מוצרלה")
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = (r: FinRecipe) => {
+    const text = `${r.name} ${r.category ?? ''} ${r.items.map((i) => (i.productId && byId.get(i.productId)?.name) || (i.recipeId && recipeMap.get(i.recipeId)?.name) || i.name).join(' ')}`.toLowerCase();
+    return words.every((w) => text.includes(w));
+  };
 
   const rows = recipes.items
-    .filter((r) => !r.prep)
+    .filter((r) => !r.prep && matches(r))
     .map((r) => ({ r, c: recipeCost(r, byId, recipeMap) }))
     .sort((a, b) => (a.r.category ?? '').localeCompare(b.r.category ?? '', 'he') || a.r.name.localeCompare(b.r.name, 'he'));
-  const preps = recipes.items.filter((r) => r.prep).sort((a, b) => a.name.localeCompare(b.name, 'he'));
+  const preps = recipes.items.filter((r) => r.prep && matches(r)).sort((a, b) => a.name.localeCompare(b.name, 'he'));
 
   return (
     <>
@@ -52,8 +59,19 @@ export default function FinanceRecipes() {
         {t('אחוז עלות = עלות המרכיבים (לפני מע"מ) מתוך מחיר המנה בלי מע"מ. היעד כרגע: {p}.', { p: pct(target) })}
       </p>
       <Link to="/finance/recipes/new" className="primary wide button-link">{t('+ חישוב מנה או משקה חדש')}</Link>
+      {recipes.items.length > 0 && (
+        <input
+          type="search"
+          className="fin-search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder={t('חיפוש מנה, קטגוריה או מרכיב')}
+          aria-label={t('חיפוש מנה')}
+        />
+      )}
+      {words.length > 0 && rows.length === 0 && preps.length === 0 && <p className="muted">{t('לא נמצאה מנה בשם הזה.')}</p>}
       {recipes.loading && rows.length === 0 && <p className="muted">{t('טוען…')}</p>}
-      {!recipes.loading && rows.length === 0 && <p className="muted empty">{t('עדיין לא נשמרו מנות.')}</p>}
+      {!recipes.loading && recipes.items.length === 0 && <p className="muted empty">{t('עדיין לא נשמרו מנות.')}</p>}
       {rows.length > 0 && <h2>{t('מנות ומשקאות')}</h2>}
       <ul className="fin-lines">
         {rows.map(({ r, c }) => (
@@ -72,8 +90,12 @@ export default function FinanceRecipes() {
           </li>
         ))}
       </ul>
-      <h2>{t('הכנות')}</h2>
-      <p className="muted small-text">{t('דברים שמכינים מראש ומשתמשים בהם במנות (בצק, רוטב, מי סוכר). העלות שלהן מתעדכנת לבד כשמחירי המוצרים משתנים.')}</p>
+      {(words.length === 0 || preps.length > 0) && (
+        <>
+          <h2>{t('הכנות')}</h2>
+          <p className="muted small-text">{t('דברים שמכינים מראש ומשתמשים בהם במנות (בצק, רוטב, מי סוכר). העלות שלהן מתעדכנת לבד כשמחירי המוצרים משתנים.')}</p>
+        </>
+      )}
       <ul className="fin-lines">
         {preps.map((r) => {
           const each = prepUnitCost(r, byId, recipeMap);

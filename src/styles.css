@@ -1873,3 +1873,7 @@ button.event-head {
     break-inside: avoid;
   }
 }
+.fin-search {
+  inline-size: 100%;
+  margin-block: 0.6rem 0.25rem;
+}

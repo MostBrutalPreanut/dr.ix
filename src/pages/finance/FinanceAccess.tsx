@@ -9,6 +9,7 @@ import { BackToFinance } from './common';
 const LEVELS: Array<[Access, string]> = [
   ['none', tn('אין')],
   ['view', tn('צפייה')],
+  ['products', tn('צפייה + מוצרים')],
   ['edit', tn('עריכה')],
 ];
 
@@ -34,7 +35,7 @@ export default function FinanceAccess() {
       <BackToFinance />
       <h1>{t('👥 הרשאות כספים')}</h1>
       <p className="muted small-text">
-        {t('צפייה: רואים את כל מסכי הכספים. עריכה: גם מוסיפים, מייבאים ומשנים הרשאות. ההרשאה נבדקת בשרת בכל פעולה, וכל אחד נכנס עם קוד כספים אישי בן 6 ספרות.')}
+        {t('צפייה: רואים את כל מסכי הכספים. צפייה + מוצרים: גם מוסיפים מוצרים חדשים ומעדכנים מחירים (ומוחקים רק מוצר שהוסיפו באפליקציה). עריכה: הכל, כולל ייבוא והרשאות. ההרשאה נבדקת בשרת בכל פעולה, וכל אחד נכנס עם קוד כספים אישי בן 6 ספרות.')}
       </p>
       {msg && <p className="small-text" role="status">{msg}</p>}
       <ul className="fin-lines">

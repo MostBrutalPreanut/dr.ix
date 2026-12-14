@@ -377,4 +377,9 @@ export const FINANCE: Record<string, string> = {
   'לא מחובר (עלות לא ידועה)': 'Not linked (cost unknown)',
   'נמכרו {qty} · מחיר ממוצע {price} לפני מע"מ': '{qty} sold · average price {price} before VAT',
   'עלות {cost} ({p})': 'cost {cost} ({p})',
+  'צפייה + מוצרים': 'View + products',
+  'צפייה: רואים את כל מסכי הכספים. צפייה + מוצרים: גם מוסיפים מוצרים חדשים ומעדכנים מחירים (ומוחקים רק מוצר שהוסיפו באפליקציה). עריכה: הכל, כולל ייבוא והרשאות. ההרשאה נבדקת בשרת בכל פעולה, וכל אחד נכנס עם קוד כספים אישי בן 6 ספרות.': 'View: sees all the finance screens. View + products: also adds new products and updates prices (and deletes only a product added in the app). Edit: everything, imports and permissions included. The server checks the permission on every action, and everyone enters with a personal 6-digit finance code.',
+  'חיפוש מנה, קטגוריה או מרכיב': 'Search a dish, category or ingredient',
+  'חיפוש מנה': 'Search a dish',
+  'לא נמצאה מנה בשם הזה.': 'No dish by that name.',
 };
