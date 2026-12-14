@@ -1,6 +1,6 @@
 import { addDays, weekStart, weekdayOf } from '../dates';
 import { num, parseCsv } from './csv';
-import type { ContentUnit, FinGoal, FinProduct, FinRecipe, FinSale, FinTx, RecipeItem } from './types';
+import type { ContentUnit, FinGoal, IronDay, FinProduct, FinRecipe, FinSale, FinTx, RecipeItem } from './types';
 
 export const VAT_RATE = 0.18;
 
@@ -140,13 +140,18 @@ export function splitVat(amount: number, withVat: boolean, rate = VAT_RATE): { n
 
 /** Total sales per business day (several sources on one day: the register wins over a typed number). */
 export function salesByDay(sales: FinSale[]): Map<string, number> {
+  return new Map([...bestSaleByDay(sales).entries()].map(([d, s]) => [d, s.total]));
+}
+
+/** The one record that counts for each day: the register wins over a typed number, which wins over the old Z sheets. */
+export function bestSaleByDay(sales: FinSale[]): Map<string, FinSale> {
   const rank = (s: string) => (s === 'iron' ? 3 : s === 'manual' ? 2 : 1);
   const best = new Map<string, FinSale>();
   for (const s of sales) {
     const b = best.get(s.date);
     if (!b || rank(s.source) > rank(b.source)) best.set(s.date, s);
   }
-  return new Map([...best.entries()].map(([d, s]) => [d, s.total]));
+  return best;
 }
 
 /** Closed on Sunday; the other days roughly as the café works. Used when there is no history. */
@@ -405,6 +410,85 @@ export function parseSalesCsv(text: string, source: string): FinSale[] {
     out.set(date, { id: `${date}|${source}`, date, total, source, ...(guests > 0 ? { guests } : {}), ...(note ? { note } : {}) });
   }
   return [...out.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
+}
+
+/**
+ * IRON's monthly summary, one row per day ("סיכום חודשי ← הורדה לאקסל (יום-יום)", saved as CSV). Columns are
+ * found by their header, so their order may change. The day's sales are the net after refunds, with VAT.
+ */
+export function parseIronDailyCsv(text: string): FinSale[] {
+  const table = parseCsv(text).filter((r) => r.some((c) => c.trim()));
+  if (table.length < 2) return [];
+  const head = table[0].map((h) => h.trim());
+  const col = (name: string) => head.indexOf(name);
+  const c = {
+    date: col('תאריך'),
+    z: col('מספר Z'),
+    transactions: col('עסקאות'),
+    guests: col('סועדים'),
+    gross: col('מחזור כולל מע"מ'),
+    vat: col('מע"מ'),
+    discounts: col('הנחות'),
+    refunds: col('זיכויים'),
+    net: col('נטו אחרי זיכויים'),
+    tips: col('טיפים'),
+    card: col('כרטיס אשראי'),
+    cash: col('מזומן'),
+    other: col('אחר'),
+    transfer: col('העברה בנקאית'),
+    voucher: col('שובר'),
+  };
+  if (c.date < 0 || c.gross < 0) return [];
+  const get = (r: string[], i: number) => (i >= 0 ? (r[i] ?? '').trim() : '');
+  const n = (r: string[], i: number) => r2(num(get(r, i)));
+  const out = new Map<string, FinSale>();
+  for (const r of table.slice(1)) {
+    const date = get(r, c.date);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const gross = n(r, c.gross);
+    const refunds = n(r, c.refunds);
+    const total = c.net >= 0 ? n(r, c.net) : r2(gross - refunds);
+    const guests = n(r, c.guests);
+    const iron: IronDay = {
+      transactions: n(r, c.transactions),
+      gross,
+      vat: n(r, c.vat),
+      discounts: n(r, c.discounts),
+      refunds,
+      tips: n(r, c.tips),
+      card: n(r, c.card),
+      cash: n(r, c.cash),
+      transfer: n(r, c.transfer),
+      voucher: n(r, c.voucher),
+      other: n(r, c.other),
+      ...(get(r, c.z) ? { z: get(r, c.z) } : {}),
+    };
+    out.set(date, { id: `${date}|iron`, date, total, source: 'iron', iron, ...(guests > 0 ? { guests } : {}) });
+  }
+  return [...out.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
+}
+
+/** IRON's numbers added up over a period (days without IRON data are left out). */
+export function ironTotals(sales: FinSale[], from: string, to: string): (IronDay & { days: number; total: number; guests: number }) | null {
+  const days = sales.filter((s) => s.source === 'iron' && s.iron && s.date >= from && s.date <= to);
+  if (days.length === 0) return null;
+  const sum = (f: (d: IronDay) => number) => r2(days.reduce((a, s) => a + f(s.iron!), 0));
+  return {
+    days: days.length,
+    total: r2(days.reduce((a, s) => a + s.total, 0)),
+    guests: days.reduce((a, s) => a + (s.guests ?? 0), 0),
+    transactions: sum((d) => d.transactions),
+    gross: sum((d) => d.gross),
+    vat: sum((d) => d.vat),
+    discounts: sum((d) => d.discounts),
+    refunds: sum((d) => d.refunds),
+    tips: sum((d) => d.tips),
+    card: sum((d) => d.card),
+    cash: sum((d) => d.cash),
+    transfer: sum((d) => d.transfer),
+    voucher: sum((d) => d.voucher),
+    other: sum((d) => d.other),
+  };
 }
 
 /** A stable id for an imported product, so recipes keep pointing at it after a new import. */

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { WEEKDAY_NAMES, addDays, businessDate, weekStart, weekdayOf } from '../../lib/dates';
-import { DEFAULT_WEIGHTS, dateRange, goalsOf, hasCosts, monthDays, periodSummary, salesByDay, shiftMonth } from '../../lib/finance/calc';
+import { DEFAULT_WEIGHTS, bestSaleByDay, dateRange, goalsOf, hasCosts, ironTotals, monthDays, periodSummary, salesByDay, shiftMonth } from '../../lib/finance/calc';
 import type { PeriodSummary as Summary } from '../../lib/finance/calc';
 import type { FinGoal, FinSale, FinSettings, FinTx } from '../../lib/finance/types';
 import { useFin } from '../../lib/finance/useFin';
@@ -50,7 +50,11 @@ export default function FinanceReport() {
   const sum = (list: string[]) => list.reduce((a, d) => a + (byDay.get(d) ?? 0), 0);
   const salesNow = sum(days);
   const salesBefore = sum(prevDays);
-  const guests = sales.items.filter((s) => s.date >= p.from && s.date <= p.to).reduce((a, s) => a + (s.guests ?? 0), 0);
+  // guests from the record that counts for each day; per guest only over the days that have guests
+  const best = [...bestSaleByDay(sales.items).values()].filter((s) => s.date >= p.from && s.date <= p.to && (s.guests ?? 0) > 0);
+  const guests = best.reduce((a, s) => a + (s.guests ?? 0), 0);
+  const guestSales = best.reduce((a, s) => a + s.total, 0);
+  const iron = ironTotals(sales.items, p.from, p.to);
   const openDays = days.filter((d) => (byDay.get(d) ?? 0) > 0).length;
   const goal = p.kind === 'month' ? g.month(p.from.slice(0, 7)) : g.week(p.from);
   const maxDay = Math.max(1, ...days.map((d) => Math.max(byDay.get(d) ?? 0, g.day(d) ?? 0)));
@@ -84,7 +88,8 @@ export default function FinanceReport() {
         <Kpi label={t('מכירות בקופה')} value={salesNow ? money(salesNow) : '—'} delta={salesNow ? change(salesNow, salesBefore) : ''} />
         <Kpi label={t('יעד מכירות')} value={goal !== null ? money(goal) : '—'} delta={goal ? pct((salesNow / goal) * 100) : ''} />
         <Kpi label={t('ממוצע ליום פתוח')} value={openDays ? money(salesNow / openDays) : '—'} delta="" />
-        {guests > 0 && <Kpi label={t('אורחים')} value={String(guests)} delta={money(salesNow / guests) + t(' לאורח')} />}
+        {guests > 0 && <Kpi label={t('אורחים')} value={String(guests)} delta={money(guestSales / guests) + t(' לאורח')} />}
+        {iron && iron.transactions > 0 && <Kpi label={t('עסקאות')} value={iron.transactions.toLocaleString('en-US')} delta={money(iron.total / iron.transactions) + t(' לעסקה')} />}
         <Kpi label={t('הכנסות (הנה"ח)')} value={now.count ? money(now.income.gross) : '—'} delta={now.count && before.count ? change(now.income.gross, before.income.gross) : ''} />
         <Kpi label={t('רווח אחרי מע"מ')} value={hasCosts(now) ? money(now.profit) : '—'} delta={hasCosts(now) && hasCosts(before) ? change(now.profit, before.profit) : ''} />
       </div>

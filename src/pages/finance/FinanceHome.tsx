@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
 import { addDays, businessDate, weekStart } from '../../lib/dates';
 import { financeApi } from '../../lib/finance/api';
-import { DEFAULT_WEIGHTS, dateRange, goalsOf, hasCosts, monthDays, periodSummary, salesByDay } from '../../lib/finance/calc';
+import { DEFAULT_WEIGHTS, dateRange, goalsOf, hasCosts, ironTotals, monthDays, periodSummary, salesByDay } from '../../lib/finance/calc';
 import type { PeriodSummary } from '../../lib/finance/calc';
 import type { FinGoal, FinSale, FinSettings, FinTx } from '../../lib/finance/types';
 import { useFin } from '../../lib/finance/useFin';
@@ -87,8 +87,9 @@ export default function FinanceHome() {
                 </div>
               </div>
             )}
+            <IronDetails sales={sales.items} month={month} />
             {monthSales === 0 && !loading && (
-              <p className="muted small-text">{t('עדיין אין מכירות יומיות לחודש הזה. בקרוב הן יגיעו אוטומטית מקופת IRON; עד אז אפשר להזין אותן במסך היעדים.')}</p>
+              <p className="muted small-text">{t('עדיין אין מכירות יומיות לחודש הזה. מייבאים את הסיכום היומי של IRON במסך "ייבוא נתונים", או מזינים ידנית במסך היעדים.')}</p>
             )}
             <Link to={`/finance/goals?m=${month}`} className="small-link">{t('ליעדים ולפירוט לפי יום ←')}</Link>
           </section>
@@ -122,6 +123,38 @@ export default function FinanceHome() {
         {pinOpen && <section className="card"><ChangeFinancePin /></section>}
       </div>
     </>
+  );
+}
+
+/** The month in IRON's numbers: transactions, tips, discounts and refunds, and how customers paid. */
+function IronDetails({ sales, month }: { sales: FinSale[]; month: string }) {
+  const s = ironTotals(sales, `${month}-01`, `${month}-31`);
+  if (!s) return null;
+  const pays: Array<[string, number]> = [
+    [tn('אשראי'), s.card],
+    [tn('מזומן'), s.cash],
+    [tn('העברה בנקאית'), s.transfer],
+    [tn('שובר'), s.voucher],
+    [tn('אחר'), s.other],
+  ];
+  const paid = pays.reduce((a, [, v]) => a + v, 0);
+  return (
+    <div className="fin-iron">
+      <dl>
+        <div><dt>{t('עסקאות')}</dt><dd>{s.transactions.toLocaleString('en-US')}</dd></div>
+        <div><dt>{t('ממוצע לעסקה')}</dt><dd>{s.transactions ? money(s.total / s.transactions) : '—'}</dd></div>
+        {s.guests > 0 && <div><dt>{t('סועדים (כפי שנרשמו בקופה)')}</dt><dd>{s.guests.toLocaleString('en-US')}</dd></div>}
+        <div><dt>{t('טיפים')}</dt><dd>{money(s.tips)}</dd></div>
+        <div><dt>{t('הנחות')}</dt><dd>{money(s.discounts)}</dd></div>
+        <div><dt>{t('זיכויים')}</dt><dd>{money(s.refunds)}</dd></div>
+      </dl>
+      {paid > 0 && (
+        <p className="muted small-text">
+          {pays.filter(([, v]) => v > 0).map(([name, v]) => t('{name} {p}', { name: t(name), p: pct((v / paid) * 100) })).join(' · ')}
+        </p>
+      )}
+      <p className="muted small-text">{t('לפי IRON, {n} ימים. המכירות הן אחרי זיכויים וכולל מע"מ.', { n: s.days })}</p>
+    </div>
   );
 }
 

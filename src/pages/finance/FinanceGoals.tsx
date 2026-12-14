@@ -188,6 +188,7 @@ function DayEditor({ date, sales, goalSet, onSale, onGoal, onClose }: {
       {other.map((s) => (
         <p key={s.id} className="muted small-text">
           {t('{source}: {total}', { source: sourceLabel(s.source), total: money(s.total) })}
+          {s.iron && ` · ${t('{n} עסקאות · טיפים {tips}', { n: s.iron.transactions, tips: money(s.iron.tips) })}`}
           {s.note && ` · ${s.note}`}
         </p>
       ))}
