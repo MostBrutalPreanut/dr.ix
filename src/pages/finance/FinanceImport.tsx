@@ -3,11 +3,12 @@ import { Navigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
 import { financeApi } from '../../lib/finance/api';
 import { dateRange, monthOf, parseIronDailyCsv, parseProductsCsv, parseRecipesCsv, parseSalesCsv } from '../../lib/finance/calc';
+import { itemsId, parseItemsCsv, periodFromName } from '../../lib/finance/items';
 import type { ParsedRecipes } from '../../lib/finance/calc';
 import { decodeText } from '../../lib/finance/csv';
 import { parseLedger } from '../../lib/finance/ledger';
 import type { ParsedLedger } from '../../lib/finance/ledger';
-import type { FinProduct, FinRecipe, FinSale, FinTx } from '../../lib/finance/types';
+import type { FinItems, FinProduct, FinRecipe, FinSale, FinTx } from '../../lib/finance/types';
 import { clearFinanceCache, useFin } from '../../lib/finance/useFin';
 import { t } from '../../lib/i18n';
 import { BackToFinance, accountLabel, money, shortDate } from './common';
@@ -31,6 +32,7 @@ export default function FinanceImport() {
       <h1>{t('📥 ייבוא נתונים')}</h1>
       <p className="muted small-text">{t('ייבוא חוזר של אותו קובץ (או קובץ מעודכן של אותה שנה) מחליף את מה שנטען קודם, בלי כפילויות.')}</p>
       <IronImport />
+      <ItemsImport />
       <LedgerImport />
       <SalesImport />
       <ProductsImport />
@@ -177,6 +179,114 @@ function IronImport() {
   );
 }
 
+/** IRON's items report for a week or a month: one file per period, the dates from the file name. */
+function ItemsImport() {
+  const { canEditFinance } = useAuth();
+  const loaded = useFin<FinItems>('fin_items');
+  const [docs, setDocs] = useState<FinItems[] | null>(null);
+  const [undated, setUndated] = useState<{ name: string; items: FinItems['items'] } | null>(null);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function pick(files: FileList | null) {
+    setMsg('');
+    setDocs(null);
+    setUndated(null);
+    if (!files || files.length === 0) return;
+    const out = new Map<string, FinItems>();
+    const bad: string[] = [];
+    const noDate: Array<{ name: string; items: FinItems['items'] }> = [];
+    for (const f of Array.from(files)) {
+      const items = parseItemsCsv(await readFile(f));
+      if (items.length === 0) {
+        bad.push(f.name);
+        continue;
+      }
+      const p = periodFromName(f.name);
+      if (!p) noDate.push({ name: f.name, items });
+      else out.set(itemsId(p.from, p.to), { id: itemsId(p.from, p.to), from: p.from, to: p.to, items, source: 'iron' });
+    }
+    const notes: string[] = [];
+    if (bad.length) notes.push(t('לא נמצאו מוצרים בקובץ: {names}', { names: bad.join(', ') }));
+    if (noDate.length > 1) notes.push(t('בשם הקבצים האלה אין תאריכים, אז צריך לבחור אותם אחד-אחד: {names}', { names: noDate.map((x) => x.name).join(', ') }));
+    if (noDate.length === 1) setUndated(noDate[0]);
+    setMsg(notes.join(' · '));
+    if (out.size) setDocs([...out.values()].sort((a, b) => (a.id < b.id ? -1 : 1)));
+  }
+  function addUndated() {
+    if (!undated || !from || !to || from > to) return;
+    const doc: FinItems = { id: itemsId(from, to), from, to, items: undated.items, source: 'iron' };
+    setDocs((d) => [...(d ?? []).filter((x) => x.id !== doc.id), doc].sort((a, b) => (a.id < b.id ? -1 : 1)));
+    setUndated(null);
+  }
+  async function run() {
+    if (!docs) return;
+    setBusy(true);
+    try {
+      for (const d of docs) await financeApi.upsert('fin_items', d);
+      clearFinanceCache();
+      void loaded.reload();
+      setMsg(t('נטענו {n} דוחות מוצרים ✓', { n: docs.length }));
+      setDocs(null);
+    } catch (e) {
+      setMsg(e instanceof Error && e.message.includes('forbidden')
+        ? t('השרת עוד לא מכיר את דוחות המוצרים: צריך להריץ שוב את gateway.sql ב-Supabase.')
+        : t('הייבוא נכשל - בדקו חיבור ונסו שוב'));
+    }
+    setBusy(false);
+  }
+  const range = (d: { from: string; to: string }) => `${fullDate(d.from)} – ${fullDate(d.to)}`;
+  const net = (d: FinItems) => d.items.reduce((a, l) => a + l.net, 0);
+  return (
+    <section className="card form">
+      <h2>{t('🍕 מכירות לפי מוצר מ-IRON')}</h2>
+      <p className="small-text">
+        {t('ב-IRON: דוח פריטים ← בוחרים תאריכים ← הורדה. קובץ לכל שבוע (ראשון עד שבת) ולכל חודש, כדי שהדוח השבועי והחודשי יוכלו להשוות. התאריכים נלקחים משם הקובץ, אז לא משנים אותו. ייבוא חוזר של אותם תאריכים מחליף.')}
+      </p>
+      <input type="file" accept=".csv,text/csv" multiple onChange={(e) => void pick(e.target.files)} aria-label={t('בחירת קבצים')} />
+      {undated && (
+        <div className="fin-undated">
+          <p className="small-text">{t('בשם הקובץ {name} אין תאריכים. מאיזה תאריך עד איזה תאריך הוא?', { name: undated.name })}</p>
+          <div className="row">
+            <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label={t('מתאריך')} />
+            <input type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-label={t('עד תאריך')} />
+            <button type="button" className="small" disabled={!from || !to || from > to} onClick={addUndated}>{t('הוסף')}</button>
+          </div>
+        </div>
+      )}
+      {docs && (
+        <>
+          <ul className="small-text fin-plain-list">
+            {docs.map((d) => (
+              <li key={d.id}>{range(d)} · {t('{n} מוצרים', { n: d.items.length })} · {money(net(d))} {t('לפני מע"מ')}</li>
+            ))}
+          </ul>
+          <button type="button" className="primary" disabled={busy} onClick={() => void run()}>{busy ? t('טוען…') : t('ייבא')}</button>
+        </>
+      )}
+      {msg && <p className="small-text" role="status">{msg}</p>}
+      {loaded.items.length > 0 && (
+        <details>
+          <summary className="small-text">{t('כבר נטענו {n} דוחות מוצרים', { n: loaded.items.length })}</summary>
+          <ul className="small-text fin-plain-list">
+            {[...loaded.items].sort((a, b) => (a.id < b.id ? 1 : -1)).map((d) => (
+              <li key={d.id} className="row between">
+                <span>{range(d)} · {money(net(d))}</span>
+                {canEditFinance && (
+                  <button type="button" className="small danger" onClick={() => { if (confirm(t('למחוק את דוח המוצרים של {range}?', { range: range(d) }))) void loaded.remove(d.id); }}>
+                    {t('מחק')}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
 function SalesImport() {
   const [rows, setRows] = useState<FinSale[] | null>(null);
   const [msg, setMsg] = useState('');
@@ -185,7 +295,12 @@ function SalesImport() {
     setMsg('');
     setRows(null);
     if (!file) return;
-    const r = parseSalesCsv(await readFile(file), 'z');
+    const text = await readFile(file);
+    if (parseIronDailyCsv(text).length > 0) {
+      setMsg(t('זה קובץ של IRON - מייבאים אותו בחלק "מכירות יומיות מ-IRON" למעלה.'));
+      return;
+    }
+    const r = parseSalesCsv(text, 'z');
     if (r.length === 0) setMsg(t('לא נמצאו ימים בקובץ. העמודות: תאריך, סכום, אורחים (לא חובה).'));
     else setRows(r);
   }

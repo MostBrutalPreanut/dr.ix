@@ -1780,3 +1780,96 @@ button.event-head {
     grid-template-columns: 1fr;
   }
 }
+
+/* items report: each category's share of the sales (categorical slot 1) and of the gross profit (slot 2),
+   two thin bars anchored at the start, the number at the end in text ink; colors validated on the dark card */
+.fin-hbars {
+  --fin-s1: #338ced;
+  --fin-s2: #e76624;
+  margin: 0.5rem 0 0.75rem;
+}
+.fin-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin-block-end: 0.4rem;
+}
+.fin-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.fin-swatch {
+  display: inline-block;
+  inline-size: 12px;
+  block-size: 12px;
+  border-radius: 3px;
+}
+.fin-swatch.s1,
+.fin-hbar.s1 {
+  background: var(--fin-s1);
+}
+.fin-swatch.s2,
+.fin-hbar.s2 {
+  background: var(--fin-s2);
+}
+.fin-hbar-row {
+  display: grid;
+  gap: 2px;
+  padding-block: 0.3rem;
+  border-block-end: 1px solid var(--line);
+}
+.fin-hbar-track {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-inline-size: 0;
+}
+.fin-hbar {
+  display: block;
+  flex: none;
+  block-size: 10px;
+  min-inline-size: 2px;
+  border-start-end-radius: 4px;
+  border-end-end-radius: 4px;
+}
+@media (min-width: 600px) {
+  .fin-hbar-row {
+    grid-template-columns: 10rem 1fr;
+  }
+  .fin-hbar-label {
+    grid-row: span 2;
+    align-self: center;
+  }
+}
+.fin-plain-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.25rem 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.fin-undated .row input {
+  flex: 1;
+  min-width: 0;
+}
+@media print {
+  /* the print page paints everything white; the chart keeps its two series colors */
+  .fin-report .fin-hbar.s1,
+  .fin-report .fin-swatch.s1 {
+    background: #257de0 !important;
+  }
+  .fin-report .fin-hbar.s2,
+  .fin-report .fin-swatch.s2 {
+    background: #f47230 !important;
+  }
+  .fin-report .fin-hbar,
+  .fin-report .fin-swatch {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .fin-report .fin-hbars {
+    break-inside: avoid;
+  }
+}

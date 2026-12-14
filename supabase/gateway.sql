@@ -611,7 +611,7 @@ immutable
 as $fn$
 begin
   if p_collection is null or p_collection not in
-     ('fin_tx', 'fin_sales', 'fin_goals', 'fin_products', 'fin_recipes', 'fin_settings') then
+     ('fin_tx', 'fin_sales', 'fin_goals', 'fin_products', 'fin_recipes', 'fin_settings', 'fin_items') then
     raise exception 'forbidden';
   end if;
 end;

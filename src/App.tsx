@@ -31,6 +31,7 @@ import FinanceGoals from './pages/finance/FinanceGoals';
 import FinanceRecipes, { RecipeEditor } from './pages/finance/FinanceRecipes';
 import FinanceProducts from './pages/finance/FinanceProducts';
 import FinanceReport from './pages/finance/FinanceReport';
+import FinanceLinks from './pages/finance/FinanceLinks';
 import FinanceImport from './pages/finance/FinanceImport';
 import FinanceAccess from './pages/finance/FinanceAccess';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -65,6 +66,7 @@ function Gate() {
             <Route path="recipes/:id" element={<RecipeEditor />} />
             <Route path="products" element={<FinanceProducts />} />
             <Route path="report" element={<FinanceReport />} />
+            <Route path="links" element={<FinanceLinks />} />
             <Route path="import" element={<FinanceImport />} />
             <Route path="access" element={<FinanceAccess />} />
           </Route>
